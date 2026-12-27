@@ -52,9 +52,14 @@ Each run:
 1. Resolves the newest non-yanked stable Qiskit and IBM Runtime releases from
    public PyPI metadata. Exact versions are installed; older resolver fallbacks
    must not be reported as compatibility with the newest version.
+   Linux Python 3.10 has a separate Runtime target. The inventory selects the
+   newest stable non-yanked release with a file admitting 3.10 via Requires-Python.
+   Runtime 0.53.0 requires Python 3.11+, so 3.10 tests 0.52.1 while 3.11+ tests
+   the global latest. The report checks the actual installed version in each job.
+   The Qiskit target remains identical across all jobs.
 2. Builds the **York source**, not the upstream PyPI Aer wheel, on Linux x86-64
    with Python 3.10–3.14 and setup-python's latest stable `3.x`, and on Windows
-   x86-64 and macOS arm64 with Python 3.12. The CPU build uses the same Python
+   x86-64 and macOS 26 arm64 with Python 3.12. The CPU build uses the same Python
    helper on all platforms and explicitly clears inherited CUDA build settings.
 3. Rejects accelerator dependencies in the full native CPU wheel. Runs `pip check`,
    Bell shot sampling with automatic/statevector/density-matrix/stabilizer/
@@ -85,6 +90,8 @@ Each run:
    PR runs have no issue-write job. Nothing is automatically merged or released.
    Results from superseded source commits cannot reopen/update the current
    failure issue. Notification jobs are serialized to avoid creation races.
+   Benchmark durations and peak allocations remain in the artifacts but are
+   excluded from the failure fingerprint because they vary between identical runs.
 
 Upstream CPU/GPU PyPI release differences are recorded as inventory information,
 not incorrectly attributed to a York patch regression. Unsupported Python

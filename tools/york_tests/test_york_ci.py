@@ -22,7 +22,10 @@ class YorkCITests(unittest.TestCase):
         path = Path(directory)
         CI.write_json(
             path / "inventory.json",
-            {"packages": {name: {"version": "1.0.0"} for name in CI.PACKAGES}},
+            {
+                "packages": {name: {"version": "1.0.0"} for name in CI.PACKAGES},
+                "runtime310": "0.9.0",
+            },
         )
         for index, system in enumerate(["Linux"] * 6 + ["Windows", "Darwin"]):
             CI.write_json(
@@ -31,11 +34,15 @@ class YorkCITests(unittest.TestCase):
                     "status": "passed",
                     "device": "CPU",
                     "platform": {"system": system},
-                    "versions": {name: "1.0.0" for name in ("qiskit", "qiskit-ibm-runtime")},
+                    "python": f"3.{10 + index}.0" if index < 6 else "3.12.0",
+                    "versions": {
+                        "qiskit": "1.0.0",
+                        "qiskit-ibm-runtime": "0.9.0" if index == 0 else "1.0.0",
+                    },
                 },
             )
         CI.write_json(path / "gpu-wheel.json", {"name": "qiskit-aer-york-rev-gpu"})
-        for label in ("ubuntu-24.04", "windows-2022", "macos-15"):
+        for label in ("ubuntu-24.04", "windows-2022", "macos-26"):
             CI.write_json(
                 path / f"modular-{label}.json",
                 {
@@ -142,6 +149,40 @@ class YorkCITests(unittest.TestCase):
     def test_no_stable_release_fails(self):
         with self.assertRaises(ValueError):
             CI.latest_stable({"3.0.0.dev1": [{}]})
+
+    def test_runtime_310_uses_latest_eligible_file(self):
+        releases = {
+            "0.52.0": [{}],
+            "0.52.1": [{"requires_python": ">=3.10"}],
+            "0.53.0": [{"requires_python": ">=3.11"}, {"yanked": True}],
+            "0.54.0rc1": [{"requires_python": ">=3.10"}],
+        }
+        self.assertEqual(CI.latest_stable(releases), "0.53.0")
+        self.assertEqual(CI.latest_stable(releases, "3.10"), "0.52.1")
+        with self.assertRaises(ValueError):
+            CI.latest_stable({"0.53.0": releases["0.53.0"]}, "3.10")
+
+    def test_runtime_and_benchmark_evidence(self):
+        jobs = "inventory static-review modular-install nature-driver cpu-compatibility cpu-portability cuda-wheel"
+        needs = {key: {"result": "success"} for key in jobs.split()}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            self.successful_evidence(path)
+            first = CI.make_report(path, needs)
+            self.assertTrue(first["passed"])
+            self.assertIn("IBM Runtime 0.9.0", first["body"])
+            benchmark = path / "data-Linux.json"
+            record = json.loads(benchmark.read_text(encoding="utf-8"))
+            record.update(median_seconds={"decode": 0.1}, python_tracked_peak_bytes={"decode": 99})
+            CI.write_json(benchmark, record)
+            self.assertEqual(first["fingerprint"], CI.make_report(path, needs)["fingerprint"])
+            for index, wrong in [(0, "1.0.0"), (1, "0.9.0")]:
+                smoke = path / f"smoke-{index}.json"
+                result = json.loads(smoke.read_text(encoding="utf-8"))
+                result["versions"]["qiskit-ibm-runtime"] = wrong
+                CI.write_json(smoke, result)
+                self.assertFalse(CI.make_report(path, needs)["passed"])
+                self.successful_evidence(path)
 
     def test_metadata_rejects_missing_cuda_dependencies(self):
         with tempfile.TemporaryDirectory() as directory:

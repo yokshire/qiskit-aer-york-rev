@@ -12,6 +12,7 @@ import urllib.request
 import zipfile
 
 from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
@@ -26,7 +27,7 @@ CUDA_REQUIREMENTS = {
 }
 
 
-def latest_stable(releases):
+def latest_stable(releases, python=None):
     """Select an actual, non-yanked stable release, not an older pip fallback."""
     candidates = []
     for text, files in releases.items():
@@ -35,7 +36,11 @@ def latest_stable(releases):
         except InvalidVersion:
             continue
         if not version.is_prerelease and not version.is_devrelease:
-            if any(not entry.get("yanked", False) for entry in files):
+            if any(
+                not entry.get("yanked", False)
+                and (python is None or python in SpecifierSet(entry.get("requires_python") or ""))
+                for entry in files
+            ):
                 candidates.append(version)
     if not candidates:
         raise ValueError("No non-yanked stable release found")
@@ -55,6 +60,8 @@ def inventory():
     for name in PACKAGES:
         index = fetch_json(f"https://pypi.org/pypi/{name}/json")
         version = latest_stable(index["releases"])
+        if name == "qiskit-ibm-runtime":
+            runtime310 = latest_stable(index["releases"], python="3.10")
         release = fetch_json(f"https://pypi.org/pypi/{name}/{version}/json")
         packages[name] = {
             "version": version,
@@ -63,6 +70,7 @@ def inventory():
     return {
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "packages": packages,
+        "runtime310": runtime310,
         "upstream_gpu_version_matches_cpu": (
             packages["qiskit-aer"]["version"] == packages["qiskit-aer-gpu"]["version"]
         ),
@@ -132,8 +140,15 @@ def make_report(directory, needs):
     cpu_results = [result for result in smoke_results if result.get("device") == "CPU"]
     gpu_metadata_files = list(directory.rglob("gpu-wheel.json"))
     cpu_systems = {result.get("platform", {}).get("system") for result in cpu_results}
+    runtime310 = versions.get("runtime310")
     if (
         not packages_complete(versions)
+        or not runtime310
+        or not any(
+            result.get("platform", {}).get("system") == "Linux"
+            and result.get("python", "").startswith("3.10.")
+            for result in cpu_results
+        )
         or len(cpu_results) < 8
         or not {"Linux", "Windows", "Darwin"}.issubset(cpu_systems)
         or len(gpu_metadata_files) != 1
@@ -146,7 +161,7 @@ def make_report(directory, needs):
     if {result.get("label") for result in modular_results} != {
         "ubuntu-24.04",
         "windows-2022",
-        "macos-15",
+        "macos-26",
     } or any(
         result.get("passed") is not True
         or result.get("core_dependencies") != []
@@ -189,7 +204,10 @@ def make_report(directory, needs):
     for result in cpu_results:
         expected = versions.get("packages", {})
         for name in ("qiskit", "qiskit-ibm-runtime"):
-            if result.get("versions", {}).get(name) != expected.get(name, {}).get("version"):
+            target = expected.get(name, {}).get("version")
+            if name == "qiskit-ibm-runtime" and result.get("python", "").startswith("3.10."):
+                target = runtime310
+            if result.get("versions", {}).get(name) != target:
                 passed = False
     if any(result.get("status") != "passed" for result in smoke_results):
         passed = False
@@ -198,10 +216,18 @@ def make_report(directory, needs):
         json.dumps(
             {
                 "packages": packages,
+                "runtime310": runtime310,
                 "checks": checks,
                 "modular": modular_results,
                 "nature": nature_results,
-                "data": data_results,
+                "data": [
+                    {
+                        k: v
+                        for k, v in result.items()
+                        if k not in ("median_seconds", "python_tracked_peak_bytes")
+                    }
+                    for result in data_results
+                ],
                 "passed": passed,
                 "source_commit": os.environ.get("GITHUB_SHA", "local"),
                 "smoke": [
@@ -248,6 +274,12 @@ def make_report(directory, needs):
         lines.append(
             f"| {name} | {entry['version']} | {entry.get('requires_python') or 'unspecified'} |"
         )
+    lines += [
+        "",
+        f"Python 3.10 compatibility target: IBM Runtime {runtime310 or 'unknown'} "
+        "(latest stable admitting 3.10 by Requires-Python). "
+        "Python 3.11+ checks use the global stable version above.",
+    ]
     if versions.get("upstream_gpu_version_matches_cpu") is False:
         lines += [
             "",
@@ -260,7 +292,8 @@ def make_report(directory, needs):
         lines.append(
             f"- {result.get('platform', {}).get('system', 'unknown OS')} "
             f"Python {result.get('python', 'unknown')}: {result.get('status', 'unknown')}; "
-            f"{len(result.get('tests', []))} completed checks; device {result.get('device', 'unknown')}."
+            f"{len(result.get('tests', []))} completed checks; device {result.get('device', 'unknown')}; "
+            f"IBM Runtime {result.get('versions', {}).get('qiskit-ibm-runtime', 'unknown')}."
         )
         if result.get("error"):
             lines.append(f"  Failure: {result['error']}")
@@ -314,6 +347,7 @@ def main():
             with open(output, "a", encoding="utf-8") as stream:
                 stream.write(f"qiskit={result['packages']['qiskit']['version']}\n")
                 stream.write(f"runtime={result['packages']['qiskit-ibm-runtime']['version']}\n")
+                stream.write(f"runtime310={result['runtime310']}\n")
         print(json.dumps(result, indent=2))
     elif args.command == "check-wheel":
         print(json.dumps(check_wheel(args.wheel, args.gpu), indent=2))
