@@ -69,7 +69,9 @@ python tools/york_build.py --qiskit <exact-qiskit-version> --runtime <exact-runt
 ```
 
 The existing native build matrix covers Linux Python 3.10–3.14/latest stable,
-Windows and macOS Python 3.12. Separate clean-install tests verify the modular
+Windows and macOS Python 3.12. Python 3.10 tests the latest compatible IBM
+Runtime (currently 0.52.1). Runtime 0.53.0 requires Python 3.11 or newer.
+Separate clean-install tests verify the modular
 core and ideal engine without native Aer on all three operating systems.
 A green hosted CI run does not prove GPU execution. See
 [York maintenance and automation](YORK_REVISION.md) for evidence and prerequisites.
