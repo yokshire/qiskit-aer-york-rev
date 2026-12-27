@@ -80,6 +80,8 @@ Each run:
    installation and functional ideal CPU execution without native Aer in fresh
    environments on Windows/Linux/macOS. Tests optional Qiskit primitives and
    the native bridge separately from the lightweight path.
+   Both macOS checks share one hosted ARM64 runner to reduce queue pressure.
+   The lightweight tests still create fresh environments and publish their own evidence.
    Tests Nature with PySCF absent on all three operating systems and a real
    optional native PySCF H2 calculations on Linux and Windows x64.
    Validates shared packed-array transport and records reproducible data benchmarks

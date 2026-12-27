@@ -74,7 +74,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022, macos-26]
+        # The macOS checks share one ARM64 runner in cpu-portability.
+        os: [ubuntu-24.04, windows-2022]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -229,6 +230,21 @@ jobs:
           else
             .venv-york/bin/python tools/york_plugin_ci.py
           fi
+      # Avoid a second macOS runner request. The script creates fresh, isolated
+      # core-only and lightweight environments and never uses .venv-york.
+      - name: Test independent macOS wheels without native Aer
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: python tools/york_modular_ci.py --label "${{ matrix.os }}" --qiskit "$QISKIT_VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ always() && runner.os == 'macOS' }}
+        with:
+          name: york-modular-${{ matrix.os }}
+          path: |
+            artifacts/modular-*.json
+            artifacts/data-*.json
+            artifacts/modular-wheels/*.whl
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
