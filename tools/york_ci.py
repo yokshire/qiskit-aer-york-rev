@@ -33,8 +33,8 @@ WINDOWS_REGRESSIONS = {
     "test_mps_truncation": 1,
     "test_noise_conversion_errors": 1,
     "test_noise_transformation_psd": 1,
-    "test_sampler_v2_errors": 3,
-    "test_shot_branch_pruning": 1,
+    "test_sampler_v2_errors": 4,
+    "test_shot_branch_pruning": 2,
 }
 CUDA_REQUIREMENTS = {
     "nvidia-cuda-runtime-cu12",

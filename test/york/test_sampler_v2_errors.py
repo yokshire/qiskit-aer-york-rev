@@ -5,8 +5,10 @@
 import unittest
 
 from qiskit import QuantumCircuit
+from qiskit.result import Result
 from qiskit_aer import AerSimulator, AerError
 from qiskit_aer.primitives import SamplerV2
+from qiskit_aer.primitives.sampler_v2 import _prepare_memory
 
 
 class TestSamplerV2Errors(unittest.TestCase):
@@ -49,6 +51,28 @@ class TestSamplerV2Errors(unittest.TestCase):
         circuit.h(0)
         result = SamplerV2().run([circuit], shots=8).result()
         self.assertEqual(result[0].metadata["shots"], 8)
+
+    def test_optional_status_does_not_hide_failed_experiments(self):
+        data = dict(
+            backend_name="york",
+            backend_version="1",
+            qobj_id="",
+            job_id="test",
+            success=True,
+            results=[dict(success=True, shots=2, data={})],
+        )
+        self.assertEqual(_prepare_memory(Result.from_dict(data)), [["0x0", "0x0"]])
+        for status in (None, "CANCELLED", "FAILED: invalid operation"):
+            with self.subTest(status=status):
+                experiment = dict(success=False, shots=2, data={})
+                if status:
+                    experiment["status"] = status
+                result = Result.from_dict(dict(data, success=False, results=[experiment]))
+                with self.assertRaises(AerError) as caught:
+                    _prepare_memory(result)
+                self.assertIn(status or "experiment failed", str(caught.exception))
+        with self.assertRaisesRegex(AerError, "job failed"):
+            _prepare_memory(Result.from_dict(dict(data, success=False, results=[])))
 
 
 if __name__ == "__main__":

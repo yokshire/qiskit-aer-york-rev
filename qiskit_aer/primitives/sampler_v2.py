@@ -252,11 +252,16 @@ def _prepare_memory(result: Result) -> list[list[str]]:
     lst = []
     for exp in result.results:
         # York revision (upstream #2490): do not hide backend errors as shape errors.
-        if exp.status.upper().startswith("ERROR"):
-            raise AerError(exp.status)
+        # Status is optional in ExperimentResult. A failed experiment must
+        # never become synthetic all-zero shots just because it has no memory.
+        status = getattr(exp, "status", None) or ""
+        if not exp.success or status.upper().startswith("ERROR"):
+            raise AerError(status or getattr(result, "status", None) or "Aer experiment failed")
         if hasattr(exp.data, "memory") and exp.data.memory:
             lst.append(exp.data.memory)
         else:
             # no measure in a circuit
             lst.append(["0x0"] * exp.shots)
+    if not result.success:
+        raise AerError(getattr(result, "status", None) or "Aer job failed")
     return lst
