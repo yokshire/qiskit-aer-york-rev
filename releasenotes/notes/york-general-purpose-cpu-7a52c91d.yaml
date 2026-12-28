@@ -5,9 +5,9 @@ features:
     CPU simulator, with CUDA acceleration retained as an optional separate
     build. A Python build-and-verification helper replaces the Bash-only CPU
     path and protects CPU builds from inherited CUDA settings. Hosted checks
-    now cover Windows and macOS CPU builds in addition to the Linux Python
-    matrix, noise models, all general-purpose CPU simulation methods, and
-    Aer/IBM Runtime local primitives.
+    target Windows x64 for CPU builds, noise models, simulation methods and
+    Aer/IBM Runtime local primitives. The Linux Python matrix is available
+    as a manual diagnostic.
 fixes:
   - |
     Preserve the Windows CMake dependency search list from vcpkg toolchains,

@@ -2,6 +2,7 @@
 """Functional tests against independent Qiskit references, without native Aer."""
 
 import importlib.util
+from collections import Counter
 import sys
 import unittest
 
@@ -14,6 +15,45 @@ from qiskit_aer_york_qiskit import save_statevector
 
 
 class EngineTests(unittest.TestCase):
+    def test_precision_aware_unitary_validation(self):
+        from qiskit.circuit.library import UnitaryGate
+
+        matrix = np.array([[1, 1], [1, -1]], dtype=np.complex64) / np.sqrt(np.float32(2))
+        qc = QuantumCircuit(1)
+        qc.unitary(matrix, [0])
+        save_statevector(qc)
+        single = Simulator(precision="single")
+        np.testing.assert_allclose(
+            single.run(qc).result().get_statevector().data, [2**-0.5] * 2, atol=1e-6
+        )
+        with self.assertRaisesRegex(SimulationError, "not unitary"):
+            Simulator(precision="double").run(qc).result()
+        for invalid in (matrix * 1.001, np.full((2, 2), np.nan)):
+            bad = QuantumCircuit(1)
+            bad.append(UnitaryGate(invalid, check_input=False), [0])
+            with self.assertRaisesRegex(SimulationError, "not unitary"):
+                single.run(bad).result()
+
+    def test_counts_only_matches_seeded_memory_across_chunks(self):
+        circuit = QuantumCircuit(3, 3)
+        circuit.h(0)
+        circuit.h(1)
+        circuit.x(2)
+        # Overwrite one bit, merging distinct quantum outcomes into a single key.
+        circuit.measure(1, 0)
+        circuit.measure(2, 0)
+        circuit.measure(0, 2)
+        shots = 65539
+        simulator = Simulator(shots=shots, seed_simulator=617)
+        counts = simulator.run(circuit).result()
+        ordered = simulator.run(circuit, memory=True).result()
+        reference = np.random.default_rng(617).choice(8, size=shots, p=[0] * 4 + [0.25] * 4)
+        expected = ["101" if value & 1 else "001" for value in reference]
+        self.assertEqual(ordered.get_memory(), expected)
+        self.assertEqual(counts.get_counts(), Counter(expected))
+        self.assertEqual(list(counts.get_counts()), list(Counter(expected)))
+        self.assertNotIn("memory", counts.data())
+
     def test_native_aer_is_absent(self):
         self.assertIsNone(importlib.util.find_spec("qiskit_aer"))
 

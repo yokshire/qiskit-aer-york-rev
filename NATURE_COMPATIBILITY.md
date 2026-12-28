@@ -123,7 +123,7 @@ after explicit installation.
 
 ## Validation and boundaries
 
-Portable tests use fresh Windows/Linux/macOS environments without PySCF, Psi4
+Portable tests use fresh Windows x64 environments without PySCF, Psi4
 or native Aer. They compare actual CPU simulation against analytic one-orbital
 vacuum/one-electron/two-electron energies and test lazy discovery and worker errors.
 
@@ -132,9 +132,9 @@ binary integrals locally, compares their Hamiltonian with FCIDump, and compares
 York's circuit energy to PySCF's RHF energy. It also checks ROHF spin/energy on H.
 Local Windows-to-WSL testing with PySCF 2.14.0 yielded identical
 `-1.116998996754004` Hartree values while PySCF was absent from Windows.
-CI checks native Windows and Linux workers and verifies the reported worker OS.
-Portable macOS tests do not certify native
-macOS PySCF execution; that path remains subject to upstream SDK support.
+The Windows report requires the controller and the native worker to both run on
+Windows. A WSL result cannot satisfy it. The optional Linux diagnostic checks its
+own native worker separately.
 
 ```text
 python -I tools/york_nature_smoke.py --runtime wsl --python /absolute/linux/python --distribution Ubuntu --output artifacts/nature-wsl.json

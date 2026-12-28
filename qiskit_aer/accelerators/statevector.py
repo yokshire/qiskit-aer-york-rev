@@ -99,9 +99,11 @@ def _bind_circuits(circuits, binds):
             )
 
 
-def _plan(circuit):
+def _plan(circuit, *, precision="double"):
     """Validate the whole circuit before any GPU allocation or execution."""
     plan = []
+    # Qiskit widens complex64 inputs to complex128 without recovering rounded bits.
+    tolerance = 4 * np.finfo(np.float32).eps if precision == "single" else 1e-10
     measuring = False
     labels = set()
     for instruction in circuit.data:
@@ -138,8 +140,11 @@ def _plan(circuit):
             matrix = np.asarray(Operator(operation).data, dtype=np.complex128)
         except Exception as exc:
             raise AerError(f"Cannot convert gate {operation.name!r} to a unitary matrix") from exc
+        width = 1 << len(qubits)
+        if matrix.shape != (width, width):
+            raise AerError(f"Instruction {operation.name!r} has an invalid matrix shape")
         if not np.all(np.isfinite(matrix)) or not np.allclose(
-            matrix.conj().T @ matrix, np.eye(1 << len(qubits)), atol=1e-10, rtol=1e-10
+            matrix.conj().T @ matrix, np.eye(width), atol=tolerance, rtol=tolerance
         ):
             raise AerError(f"Instruction {operation.name!r} is not unitary")
         plan.append(("gate", qubits, matrix))
@@ -149,10 +154,10 @@ def _plan(circuit):
 def _execute(backend, provider, circuits, binds, options, job_id):
     started = time.perf_counter()
     bound = list(_bind_circuits(circuits, binds))
-    plans = [_plan(circuit) for circuit in bound]
+    precision = options.get("precision", "double")
+    plans = [_plan(circuit, precision=precision) for circuit in bound]
     rng = np.random.default_rng(options.get("seed_simulator"))
     shots = int(options.get("shots", 1024))
-    precision = options.get("precision", "double")
     results = []
     for circuit, plan in zip(bound, plans):
         required = 2 * (1 << circuit.num_qubits) * (16 if precision == "double" else 8)
@@ -186,23 +191,40 @@ def _execute(backend, provider, circuits, binds, options, job_id):
                     )
         if measurements:
             vector = state.to_host()
-            probabilities = np.abs(vector.astype(np.complex128)) ** 2
+            probabilities = np.abs(vector.astype(np.complex128, copy=False))
+            np.square(probabilities, out=probabilities)
             norm = probabilities.sum()
             tolerance = 1e-5 if precision == "single" else 1e-10
             if not np.isfinite(norm) or abs(norm - 1) > tolerance:
                 raise AerError(f"GPU statevector lost normalization: {norm}")
-            samples = rng.choice(len(vector), size=shots, p=probabilities / norm)
-            memory = []
+            # Sample in bounded chunks. Reuse the CDF, including across chunks,
+            # preserving Generator.choice's seeded inverse-CDF order.
+            probabilities /= norm
+            np.cumsum(probabilities, out=probabilities)
+            probabilities /= probabilities[-1]
+            memory = [] if options.get("memory") else None
             counts = {}
-            for sample in samples:
-                value = 0
-                for qubit, clbit in measurements:
-                    value = (value & ~(1 << clbit)) | (((int(sample) >> qubit) & 1) << clbit)
-                key = hex(value)
-                memory.append(key)
-                counts[key] = counts.get(key, 0) + 1
+            for start in range(0, shots, 65536):
+                draws = rng.random(min(shots - start, 65536))
+                samples = np.searchsorted(probabilities, draws, side="right")
+                if memory is None:
+                    unique, first, freq = np.unique(samples, return_index=True, return_counts=True)
+                    # Keep first-observation order even when multiple samples
+                    # map to the same classical key.
+                    outcomes = ((unique[i], int(freq[i])) for i in first.argsort())
+                else:
+                    outcomes = ((sample, 1) for sample in samples)
+                for sample, frequency in outcomes:
+                    value = 0
+                    for qubit, clbit in measurements:
+                        value = (value & ~(1 << clbit)) | (((int(sample) >> qubit) & 1) << clbit)
+                    key = hex(value)
+                    if memory is not None:
+                        memory.append(key)
+                    counts[key] = counts.get(key, 0) + frequency
+            del probabilities, vector
             data["counts"] = counts
-            if options.get("memory"):
+            if memory is not None:
                 data["memory"] = memory
         # Complete asynchronous GPU work before reporting success or releasing buffers.
         finish = getattr(state, "finish", None)

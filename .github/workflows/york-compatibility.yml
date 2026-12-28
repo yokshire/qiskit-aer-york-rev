@@ -6,6 +6,13 @@ on:
     # GitHub may delay scheduled runs.
     - cron: '0 */3 * * *'
   workflow_dispatch:
+    inputs:
+      target:
+        description: Compatibility target
+        type: choice
+        options: [windows, linux]
+        default: windows
+        required: true
   push:
     branches: [main]
   pull_request:
@@ -15,13 +22,16 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: "1"
+
 concurrency:
-  group: york-compatibility-${{ github.event_name }}-${{ github.ref }}
+  group: york-compatibility-${{ github.event_name }}-${{ github.ref }}-${{ inputs.target || 'windows' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   inventory:
-    runs-on: ubuntu-24.04
+    runs-on: windows-2022
     timeout-minutes: 10
     outputs:
       qiskit: ${{ steps.versions.outputs.qiskit }}
@@ -37,7 +47,9 @@ jobs:
       - run: python -m pip install 'packaging>=24,<27'
       - name: Resolve current stable releases
         id: versions
-        run: python tools/york_ci.py inventory --output artifacts/inventory.json
+        env:
+          TARGET: ${{ inputs.target || 'windows' }}
+        run: python tools/york_ci.py inventory --target $env:TARGET --output artifacts/inventory.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: york-inventory
@@ -45,7 +57,7 @@ jobs:
           retention-days: 30
 
   static-review:
-    runs-on: ubuntu-24.04
+    runs-on: windows-2022
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -61,21 +73,20 @@ jobs:
           ruff check --select E9,F63,F7,F82 qiskit_aer core data integrations drivers engines accelerators test/modular test/accelerators tools/york_ci.py tools/york_smoke.py tools/york_build.py tools/york_plugin_ci.py tools/york_accelerator_smoke.py tools/york_modular_ci.py tools/york_modular_gpu_smoke.py tools/york_nature_smoke.py tools/york_data_benchmark.py tools/york_tests
       - name: York tooling formatting
         run: black --check --target-version py310 tools/york_ci.py tools/york_smoke.py tools/york_build.py tools/york_plugin_ci.py tools/york_accelerator_smoke.py tools/york_modular_ci.py tools/york_modular_gpu_smoke.py tools/york_nature_smoke.py tools/york_data_benchmark.py tools/york_tests qiskit_aer/accelerators core data integrations drivers engines accelerators test/modular test/accelerators
+      - name: Check Windows environment tool
+        run: |
+          ruff check --select E9,F63,F7,F82 tools/york_windows.py
+          black --check --target-version py310 tools/york_windows.py
       - name: Automation regression tests
         run: python -m unittest discover -s tools/york_tests -v
-      - name: Build-script syntax
-        run: bash -n tools/york_build.sh
 
   modular-install:
     needs: inventory
-    name: Lightweight core and engines / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: Lightweight core and engines / ${{ inputs.target || 'windows' }}
+    runs-on: ${{ inputs.target == 'linux' && 'ubuntu-24.04' || 'windows-2022' }}
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # The macOS checks share one ARM64 runner in cpu-portability.
-        os: [ubuntu-24.04, windows-2022]
+    env:
+      EVIDENCE_LABEL: ${{ inputs.target == 'linux' && 'ubuntu-24.04' || 'windows-2022' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -84,11 +95,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build independent wheels and test clean installations without Aer
-        run: python tools/york_modular_ci.py --label ${{ matrix.os }} --qiskit ${{ needs.inventory.outputs.qiskit }}
+        run: python tools/york_modular_ci.py --label ${{ env.EVIDENCE_LABEL }} --qiskit ${{ needs.inventory.outputs.qiskit }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: york-modular-${{ matrix.os }}
+          name: york-modular-${{ env.EVIDENCE_LABEL }}
           path: |
             artifacts/modular-*.json
             artifacts/data-*.json
@@ -98,13 +109,9 @@ jobs:
 
   nature-driver:
     needs: inventory
-    name: Optional PySCF / native molecular calculation on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: Native PySCF / ${{ inputs.target || 'windows' }}
+    runs-on: ${{ inputs.target == 'linux' && 'ubuntu-24.04' || 'windows-2022' }}
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2022]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -123,12 +130,13 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: york-nature-native-${{ matrix.os }}
+          name: york-nature-native-${{ runner.os }}
           path: artifacts/nature-native.json
           if-no-files-found: warn
           retention-days: 30
 
   cpu-compatibility:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'linux'
     needs: inventory
     name: CPU Python ${{ matrix.python }} / Qiskit ${{ needs.inventory.outputs.qiskit }} and Runtime ${{ matrix.python == '3.10' && needs.inventory.outputs.runtime310 || needs.inventory.outputs.runtime }}
     runs-on: ubuntu-24.04
@@ -157,6 +165,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           check-latest: true
+      - name: Build-script syntax
+        if: matrix.python == '3.12'
+        run: bash -n tools/york_build.sh
       - name: System build libraries
         run: |
           sudo apt-get update
@@ -179,22 +190,19 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  cpu-portability:
+  windows-native:
+    if: inputs.target != 'linux'
     needs: inventory
-    name: CPU ${{ matrix.os }} / stable Qiskit and Runtime
-    runs-on: ${{ matrix.os }}
+    name: Windows x64 / native York wheel and algorithms
+    runs-on: windows-2022
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, macos-26]
     env:
       OMP_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '2'
       CMAKE_BUILD_PARALLEL_LEVEL: '2'
       QISKIT_VERSION: ${{ needs.inventory.outputs.qiskit }}
       RUNTIME_VERSION: ${{ needs.inventory.outputs.runtime }}
-      EVIDENCE_LABEL: ${{ matrix.os }}
+      EVIDENCE_LABEL: windows-2022
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -202,53 +210,34 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
-      - name: macOS system build libraries
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          brew install nlohmann-json spdlog libomp
-          omp_prefix="$(brew --prefix libomp)"
-          echo "CMAKE_PREFIX_PATH=$(brew --prefix)" >> "$GITHUB_ENV"
-          echo "CMAKE_ARGS=-DOpenMP_CXX_FLAGS='-Xpreprocessor -fopenmp' -DOpenMP_CXX_LIB_NAMES=omp -DOpenMP_omp_LIBRARY=$omp_prefix/lib/libomp.dylib -DOpenMP_CXX_INCLUDE_DIR=$omp_prefix/include" >> "$GITHUB_ENV"
       - name: Windows system build libraries
-        if: runner.os == 'Windows'
-        shell: pwsh
         run: |
           & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install nlohmann-json:x64-windows-static-md spdlog:x64-windows-static-md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT.Replace('\', '/')
           "CMAKE_ARGS=-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-md" >> $env:GITHUB_ENV
           'CMAKE_GENERATOR=Visual Studio 17 2022' >> $env:GITHUB_ENV
-      - name: Build York CPU wheel and test installed package
-        shell: bash
-        run: python tools/york_build.py --qiskit "$QISKIT_VERSION" --runtime "$RUNTIME_VERSION" --label "$EVIDENCE_LABEL"
-      - name: Build separate plugin wheels and test contracts against installed York CPU
-        shell: bash
+      - name: Build York CPU wheel and test installed package on Windows
+        run: python tools/york_build.py --qiskit $env:QISKIT_VERSION --runtime $env:RUNTIME_VERSION --label $env:EVIDENCE_LABEL
+      - name: Verify Windows plugin contracts
+        run: .\.venv-york\Scripts\python.exe tools/york_plugin_ci.py
+      - name: Verify native Windows algorithm workflows with the built York wheel
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            .venv-york/Scripts/python.exe tools/york_plugin_ci.py
-          else
-            .venv-york/bin/python tools/york_plugin_ci.py
-          fi
-      # Avoid a second macOS runner request. The script creates fresh, isolated
-      # core-only and lightweight environments and never uses .venv-york.
-      - name: Test independent macOS wheels without native Aer
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        run: python tools/york_modular_ci.py --label "${{ matrix.os }}" --qiskit "$QISKIT_VERSION"
+          $wheels = @(Get-ChildItem -LiteralPath artifacts/wheels -Filter '*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected one Windows York CPU wheel" }
+          python -I tools/york_windows.py install --york-wheel $wheels[0].FullName --features algorithms ml chemistry runtime sqd
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ always() && runner.os == 'macOS' }}
         with:
-          name: york-modular-${{ matrix.os }}
+          name: york-windows-native
           path: |
-            artifacts/modular-*.json
-            artifacts/data-*.json
-            artifacts/modular-wheels/*.whl
+            artifacts/windows-native.json
+            artifacts/wheels/*-win_amd64.whl
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: york-cpu-${{ matrix.os }}
+          name: york-cpu-${{ env.EVIDENCE_LABEL }}
           path: |
             artifacts/smoke-*.json
             artifacts/cpu-wheel.json
@@ -259,6 +248,7 @@ jobs:
           retention-days: 30
 
   cuda-wheel:
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'linux'
     needs: inventory
     name: CUDA 12 wheel build and metadata (no GPU execution)
     # Match the Python toolcache ABI to the Ubuntu 22.04 CUDA container.
@@ -296,9 +286,11 @@ jobs:
 
   report:
     if: always()
-    needs: [inventory, static-review, modular-install, nature-driver, cpu-compatibility, cpu-portability, cuda-wheel]
-    runs-on: ubuntu-24.04
+    needs: [inventory, static-review, modular-install, nature-driver, cpu-compatibility, windows-native, cuda-wheel]
+    runs-on: windows-2022
     timeout-minutes: 10
+    outputs:
+      ready: ${{ steps.review.outputs.ready }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -312,13 +304,17 @@ jobs:
           pattern: york-*
           path: artifacts
       - name: Consolidate evidence
+        id: review
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          TARGET: ${{ inputs.target || 'windows' }}
         run: |
-          if [ -f artifacts/york-inventory/inventory.json ]; then
-            cp artifacts/york-inventory/inventory.json artifacts/inventory.json
-          fi
-          python tools/york_ci.py report --artifacts artifacts
+          if (Test-Path -LiteralPath artifacts/york-inventory/inventory.json) {
+            Copy-Item -LiteralPath artifacts/york-inventory/inventory.json -Destination artifacts/inventory.json
+          }
+          python tools/york_ci.py report --target $env:TARGET --artifacts artifacts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          'ready=true' >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: compatibility-review
@@ -327,10 +323,15 @@ jobs:
             artifacts/review.md
           retention-days: 30
 
+      - name: Require complete evidence
+        run: |
+          $report = Get-Content -LiteralPath artifacts/review.json -Raw | ConvertFrom-Json
+          if ($report.passed -ne $true) { throw 'Compatibility checks or required evidence failed' }
+
   notify:
-    if: ${{ always() && github.event_name != 'pull_request' && needs.report.result == 'success' }}
+    if: ${{ always() && github.event_name != 'pull_request' && inputs.target != 'linux' && needs.report.outputs.ready == 'true' && !cancelled() }}
     needs: report
-    runs-on: ubuntu-24.04
+    runs-on: windows-2022
     timeout-minutes: 10
     concurrency:
       group: york-compatibility-notifications
@@ -358,7 +359,7 @@ jobs:
               return;
             }
             const report = JSON.parse(fs.readFileSync('review/review.json', 'utf8'));
-            if (typeof report.passed !== 'boolean' || !/^[a-f0-9]{64}$/.test(report.fingerprint)) {
+            if (report.target !== 'windows' || typeof report.passed !== 'boolean' || !/^[a-f0-9]{64}$/.test(report.fingerprint)) {
               throw new Error('Invalid compatibility report');
             }
             const title = '[Automation] Compatibility review required';
@@ -372,7 +373,7 @@ jobs:
             if (report.passed) {
               if (issue) {
                 await github.rest.issues.createComment({ ...context.repo, issue_number: issue.number,
-                  body: `General-purpose CPU compatibility, OS portability, and optional CUDA packaging checks recovered: ${runs}\n\nPhysical GPU execution remains unverified by hosted CI.` });
+                  body: `Windows x64 checks passed for the native wheel, algorithms, modular install and PySCF. ${runs}\n\nThis report covers Windows only. Physical GPU execution remains unverified by hosted CI.` });
                 await github.rest.issues.update({ ...context.repo, issue_number: issue.number, state: 'closed' });
               }
               return;

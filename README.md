@@ -6,6 +6,12 @@ An unofficial independent customization of Qiskit Aer, now organized around a
 **dependency-free core and separately installed engines/integrations**. It is
 not an IBM/Qiskit-endorsed release. No York package is published to PyPI yet.
 
+For a **Windows x64 environment without WSL**, see [Windows native setup](WINDOWS_NATIVE.md).
+From this checkout, `py -3.12 -I tools/york_windows.py install` creates a private
+environment with Qiskit, upstream Aer, York's lightweight engine and Algorithms.
+It runs circuit and algorithm checks on both backends. Use `--light` to omit Aer
+or `--york-wheel` to use a York CPU wheel in its place.
+
 Install only the registry and lazy dispatcher first:
 
 ```text
@@ -68,12 +74,11 @@ libraries installed, build and verify that bundle using:
 python tools/york_build.py --qiskit <exact-qiskit-version> --runtime <exact-runtime-version>
 ```
 
-The existing native build matrix covers Linux Python 3.10–3.14/latest stable,
-Windows and macOS Python 3.12. Python 3.10 tests the latest compatible IBM
-Runtime (currently 0.52.1). Runtime 0.53.0 requires Python 3.11 or newer.
-Separate clean-install tests verify the modular
-core and ideal engine without native Aer on all three operating systems.
-A green hosted CI run does not prove GPU execution. See
+CI targets **Windows x64 with CPython 3.12** on PRs, main pushes and scheduled runs.
+It verifies the native York wheel, Qiskit algorithms, PySCF, and a separate
+lightweight installation without native Aer. Choose `linux` in **Run workflow**
+for the optional Linux Python matrix and CUDA packaging checks. A successful
+Windows run makes no claims about other platforms or physical GPU execution. See
 [York maintenance and automation](YORK_REVISION.md) for evidence and prerequisites.
 
 ## Original upstream documentation

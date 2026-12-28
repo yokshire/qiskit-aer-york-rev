@@ -63,6 +63,20 @@ class PluginContractTests(unittest.TestCase):
     def backend(self, **kwargs):
         return AerSimulator(accelerator="test", **kwargs)
 
+    def test_single_precision_unitary_and_counts_only(self):
+        circuit = QuantumCircuit(1, 1)
+        matrix = np.array([[1, 1], [1, -1]], dtype=np.complex64) / np.sqrt(np.float32(2))
+        circuit.unitary(matrix, [0])
+        circuit.measure(0, 0)
+        backend = self.backend(precision="single", seed_simulator=120)
+        counts = backend.run(circuit, shots=65539).result()
+        memory = backend.run(circuit, shots=65539, memory=True).result()
+        self.assertEqual(counts.get_counts(), memory.get_counts())
+        self.assertEqual(sum(counts.get_counts().values()), 65539)
+        self.assertNotIn("memory", counts.data())
+        with self.assertRaisesRegex(AerError, "not unitary"):
+            self.backend(precision="double").run(circuit).result()
+
     def test_cpu_does_not_discover_plugins(self):
         with patch(
             "qiskit_aer.accelerators.entry_points", side_effect=AssertionError("GPU import")

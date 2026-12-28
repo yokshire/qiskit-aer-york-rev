@@ -6,6 +6,8 @@ include tools/york_build.sh
 include tools/york-build-requirements.txt
 include tools/york_ci.py
 include tools/york_smoke.py
+include tools/york_windows.py
+include WINDOWS_NATIVE.md
 include tools/york_plugin_ci.py
 include tools/york_accelerator_smoke.py
 include tools/york_modular_ci.py
