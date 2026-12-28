@@ -61,6 +61,10 @@ jobs:
           ruff check --select E9,F63,F7,F82 qiskit_aer core data integrations drivers engines accelerators test/modular test/accelerators tools/york_ci.py tools/york_smoke.py tools/york_build.py tools/york_plugin_ci.py tools/york_accelerator_smoke.py tools/york_modular_ci.py tools/york_modular_gpu_smoke.py tools/york_nature_smoke.py tools/york_data_benchmark.py tools/york_tests
       - name: York tooling formatting
         run: black --check --target-version py310 tools/york_ci.py tools/york_smoke.py tools/york_build.py tools/york_plugin_ci.py tools/york_accelerator_smoke.py tools/york_modular_ci.py tools/york_modular_gpu_smoke.py tools/york_nature_smoke.py tools/york_data_benchmark.py tools/york_tests qiskit_aer/accelerators core data integrations drivers engines accelerators test/modular test/accelerators
+      - name: Check Windows environment tool
+        run: |
+          ruff check --select E9,F63,F7,F82 tools/york_windows.py
+          black --check --target-version py310 tools/york_windows.py
       - name: Automation regression tests
         run: python -m unittest discover -s tools/york_tests -v
       - name: Build-script syntax
@@ -220,16 +224,38 @@ jobs:
           "CMAKE_ARGS=-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-md" >> $env:GITHUB_ENV
           'CMAKE_GENERATOR=Visual Studio 17 2022' >> $env:GITHUB_ENV
       - name: Build York CPU wheel and test installed package
+        if: runner.os == 'macOS'
         shell: bash
         run: python tools/york_build.py --qiskit "$QISKIT_VERSION" --runtime "$RUNTIME_VERSION" --label "$EVIDENCE_LABEL"
+      - name: Build York CPU wheel and test installed package on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python tools/york_build.py --qiskit $env:QISKIT_VERSION --runtime $env:RUNTIME_VERSION --label $env:EVIDENCE_LABEL
       - name: Build separate plugin wheels and test contracts against installed York CPU
+        if: runner.os == 'macOS'
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            .venv-york/Scripts/python.exe tools/york_plugin_ci.py
-          else
-            .venv-york/bin/python tools/york_plugin_ci.py
-          fi
+          .venv-york/bin/python tools/york_plugin_ci.py
+      - name: Verify Windows plugin contracts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\.venv-york\Scripts\python.exe tools/york_plugin_ci.py
+      - name: Verify native Windows algorithm workflows with the built York wheel
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $wheels = @(Get-ChildItem -LiteralPath artifacts/wheels -Filter '*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected one Windows York CPU wheel" }
+          python -I tools/york_windows.py install --york-wheel $wheels[0].FullName --features algorithms ml chemistry runtime sqd
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: runner.os == 'Windows'
+        with:
+          name: york-windows-native
+          path: |
+            artifacts/windows-native.json
+            artifacts/wheels/*-win_amd64.whl
+          if-no-files-found: error
+          retention-days: 30
       # Avoid a second macOS runner request. The script creates fresh, isolated
       # core-only and lightweight environments and never uses .venv-york.
       - name: Test independent macOS wheels without native Aer

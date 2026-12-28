@@ -6,6 +6,12 @@ An unofficial independent customization of Qiskit Aer, now organized around a
 **dependency-free core and separately installed engines/integrations**. It is
 not an IBM/Qiskit-endorsed release. No York package is published to PyPI yet.
 
+For a **Windows x64 environment without WSL**, see [Windows native setup](WINDOWS_NATIVE.md).
+From this checkout, `py -3.12 -I tools/york_windows.py install` creates a private
+environment with Qiskit, upstream Aer, York's lightweight engine and Algorithms.
+It runs circuit and algorithm checks on both backends. Use `--light` to omit Aer
+or `--york-wheel` to use a York CPU wheel in its place.
+
 Install only the registry and lazy dispatcher first:
 
 ```text

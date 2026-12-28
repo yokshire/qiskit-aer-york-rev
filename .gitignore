@@ -33,6 +33,7 @@ test/.asv
 .stestr/
 artifacts/
 .venv-york/
+.venv-windows/
 .venv-york-build/
 
 docs/_build/
