@@ -94,8 +94,13 @@ py -3.12 -I tools/york_windows.py install --venv artifacts/native --york-wheel $
 ```
 
 Use `check --aer york` for this mode and `check --aer light` for the Aer-free mode.
-The Windows CI job builds the native York wheel with MSVC, then runs this
-separate installation and uploads the wheel and the JSON results. Building the
+Windows x64 is the default CI target for pull requests, pushes to main and the
+three-hour schedule. The Windows CI job builds the native York wheel with MSVC,
+then runs this separate installation and uploads the wheel and the JSON results.
+The report checks the source commit and requires both York engines to complete
+the algorithm examples. The latest SDK/Runtime smoke checks run separately from
+the pinned preset. The manual Linux diagnostic has its own report and cannot
+change the Windows compatibility issue. Building the
 wheel locally requires the [native build prerequisites](YORK_REVISION.md).
 IBM Runtime local simulation uses Aer internally. Use Qiskit SDK backend primitives
 for direct lightweight execution. No cloud hardware is accessed by these tests.

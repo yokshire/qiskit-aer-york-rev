@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import urllib.request
 import zipfile
 
@@ -16,7 +17,8 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-PACKAGES = ("qiskit", "qiskit-ibm-runtime", "qiskit-aer", "qiskit-aer-gpu")
+PACKAGES = ("qiskit", "qiskit-ibm-runtime", "qiskit-aer")
+LINUX_PACKAGES = (*PACKAGES, "qiskit-aer-gpu")
 CUDA_REQUIREMENTS = {
     "nvidia-cuda-runtime-cu12",
     "nvidia-nvjitlink-cu12",
@@ -54,27 +56,26 @@ def fetch_json(url):
         return json.load(response)
 
 
-def inventory():
+def inventory(target="windows"):
     """Resolve exact stable versions before creating the compatibility matrix."""
     packages = {}
-    for name in PACKAGES:
+    result = {"packages": packages, "target": target}
+    for name in LINUX_PACKAGES if target == "linux" else PACKAGES:
         index = fetch_json(f"https://pypi.org/pypi/{name}/json")
         version = latest_stable(index["releases"])
-        if name == "qiskit-ibm-runtime":
-            runtime310 = latest_stable(index["releases"], python="3.10")
+        if target == "linux" and name == "qiskit-ibm-runtime":
+            result["runtime310"] = latest_stable(index["releases"], python="3.10")
         release = fetch_json(f"https://pypi.org/pypi/{name}/{version}/json")
         packages[name] = {
             "version": version,
             "requires_python": release["info"].get("requires_python"),
         }
-    return {
-        "checked_at": datetime.now(timezone.utc).isoformat(),
-        "packages": packages,
-        "runtime310": runtime310,
-        "upstream_gpu_version_matches_cpu": (
+    result["checked_at"] = datetime.now(timezone.utc).isoformat()
+    if target == "linux":
+        result["upstream_gpu_version_matches_cpu"] = (
             packages["qiskit-aer"]["version"] == packages["qiskit-aer-gpu"]["version"]
-        ),
-    }
+        )
+    return result
 
 
 def check_wheel(wheel, gpu):
@@ -116,105 +117,145 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def make_report(directory, needs):
-    """Report failed/skipped jobs even when no smoke JSON could be produced."""
+def windows_algorithms_passed(result):
+    """Require the Windows preset to exercise both York engines with this checkout."""
+    checks = result.get("checks", {})
+    features = {"algorithms", "ml", "chemistry", "runtime", "sqd"}
+    algorithms = {"bell", "grover", "vqe", "qaoa", "sampler_qnn", "sqd"}
+    return (
+        result.get("passed") is True
+        and result.get("system") == "Windows"
+        and result.get("machine", "").lower() in {"amd64", "x86_64"}
+        and result.get("python", "").startswith("3.12.")
+        and result.get("source_commit") == os.environ.get("GITHUB_SHA")
+        and features.issubset(result.get("features", []))
+        and all(
+            result.get("versions", {}).get(package)
+            for package in ("qiskit", "qiskit-ibm-runtime", "qiskit-aer-york-rev")
+        )
+        and "native_pyscf" in checks
+        and algorithms.issubset(checks.get("york_statevector", {}))
+        and (algorithms | {"runtime_local"}).issubset(checks.get("york_aer", {}))
+    )
+
+
+def make_report(directory, needs, target="windows"):
+    """Evaluate only the selected target, including missing jobs and missing evidence."""
+    if target not in ("windows", "linux"):
+        raise ValueError(f"Unknown target {target!r}")
+    windows = target == "windows"
+    system = "Windows" if windows else "Linux"
+    label = "windows-2022" if windows else "ubuntu-24.04"
+    required = ["inventory", "static-review", "modular-install", "nature-driver"]
+    required += ["windows-native"] if windows else ["cpu-compatibility", "cuda-wheel"]
+    checks = {name: needs.get(name, {}).get("result", "missing") for name in required}
+    failures = [f"{name} ({status})" for name, status in checks.items() if status != "success"]
+
+    def records(pattern):
+        return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(directory.rglob(pattern))]
+
     inventory_file = directory / "inventory.json"
     versions = (
         json.loads(inventory_file.read_text(encoding="utf-8")) if inventory_file.exists() else {}
     )
-    checks = {name: detail.get("result", "unknown") for name, detail in needs.items()}
-    required_jobs = {
-        "inventory",
-        "static-review",
-        "modular-install",
-        "nature-driver",
-        "cpu-compatibility",
-        "cpu-portability",
-        "cuda-wheel",
-    }
-    passed = required_jobs.issubset(checks) and all(value == "success" for value in checks.values())
-    smoke_results = [
-        json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted(directory.rglob("smoke-*.json"))
-    ]
-    cpu_results = [result for result in smoke_results if result.get("device") == "CPU"]
-    gpu_metadata_files = list(directory.rglob("gpu-wheel.json"))
-    cpu_systems = {result.get("platform", {}).get("system") for result in cpu_results}
-    runtime310 = versions.get("runtime310")
+    packages = versions.get("packages", {})
+    runtime310 = versions.get("runtime310") if not windows else None
     if (
-        not packages_complete(versions)
-        or not runtime310
-        or not any(
-            result.get("platform", {}).get("system") == "Linux"
-            and result.get("python", "").startswith("3.10.")
-            for result in cpu_results
-        )
-        or len(cpu_results) < 8
-        or not {"Linux", "Windows", "Darwin"}.issubset(cpu_systems)
-        or len(gpu_metadata_files) != 1
+        versions.get("target") != target
+        or not packages_complete(versions, target)
+        or (not windows and not runtime310)
     ):
-        passed = False
-    modular_results = [
-        json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted(directory.rglob("modular-*.json"))
-    ]
-    if {result.get("label") for result in modular_results} != {
-        "ubuntu-24.04",
-        "windows-2022",
-        "macos-26",
-    } or any(
-        result.get("passed") is not True
+        failures.append("Incomplete release inventory")
+
+    smoke_results = records("smoke-*.json")
+    algorithms = []
+    preset_verified = False
+    if windows:
+        if len(smoke_results) != 1 or not smoke_results[0].get("python", "").startswith("3.12."):
+            failures.append("Expected a Windows Python 3.12 CPU result")
+        algorithms = records("windows-native.json")
+        preset_verified = len(algorithms) == 1 and windows_algorithms_passed(algorithms[0])
+        if not preset_verified:
+            failures.append("Missing or invalid Windows x64 York algorithm evidence")
+    else:
+        linux_versions = {".".join(r.get("python", "").split(".")[:2]) for r in smoke_results}
+        if (
+            len(smoke_results) != 6
+            or len(linux_versions) != 6
+            or not {"3.10", "3.11", "3.12", "3.13", "3.14"} <= linux_versions
+        ):
+            failures.append("Incomplete Linux Python matrix")
+        if len(list(directory.rglob("gpu-wheel.json"))) != 1:
+            failures.append("Missing or duplicate Linux CUDA wheel metadata")
+
+    for result in smoke_results:
+        if (
+            result.get("status") != "passed"
+            or result.get("device") != "CPU"
+            or not result.get("tests")
+            or result.get("aer_distribution", "").lower().replace("_", "-") != "qiskit-aer-york-rev"
+            or result.get("platform", {}).get("system") != system
+            or (
+                windows
+                and result.get("platform", {}).get("machine", "").lower() not in {"amd64", "x86_64"}
+            )
+        ):
+            failures.append(f"Invalid {system} CPU result for Python {result.get('python')}")
+        for name in ("qiskit", "qiskit-ibm-runtime"):
+            expected = packages.get(name, {}).get("version")
+            if (
+                not windows
+                and name == "qiskit-ibm-runtime"
+                and result.get("python", "").startswith("3.10.")
+            ):
+                expected = runtime310
+            if result.get("versions", {}).get(name) != expected:
+                failures.append(f"Unexpected {name} version on Python {result.get('python')}")
+
+    modular_results = records("modular-*.json")
+    if len(modular_results) != 1 or any(
+        result.get("label") != label
+        or result.get("passed") is not True
         or result.get("core_dependencies") != []
         or result.get("native_aer_installed") is not False
+        or result.get("nature_without_pyscf") is not True
         or result.get("array_transport") is not True
         for result in modular_results
     ):
-        passed = False
-    nature_files = list(directory.rglob("nature-native.json"))
-    data_results = [
-        json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted(directory.rglob("data-*.json"))
-    ]
-    if (
-        len(data_results) != 3
-        or {result.get("platform_system") for result in data_results}
-        != {"Linux", "Windows", "Darwin"}
-        or any(
-            result.get("passed") is not True or result.get("array_views_share_payload") is not True
-            for result in data_results
-        )
+        failures.append(f"Missing or invalid {system} modular installation evidence")
+    data_results = records("data-*.json")
+    if len(data_results) != 1 or any(
+        result.get("platform_system") != system
+        or result.get("passed") is not True
+        or result.get("array_views_share_payload") is not True
+        for result in data_results
     ):
-        passed = False
-    nature_results = [json.loads(path.read_text(encoding="utf-8")) for path in nature_files]
-    if (
-        len(nature_results) != 2
-        or {result.get("controller_system") for result in nature_results} != {"Linux", "Windows"}
-        or any(
-            result.get("passed") is not True
-            or result.get("runtime") != "native"
-            or result.get("worker_platform", {}).get("system") != result.get("controller_system")
-            or result.get("native_aer_installed") is not False
-            or result.get("array_transport") is not True
-            or result.get("binary_matches_fcidump") is not True
-            or result.get("rohf_spin_verified") is not True
-            for result in nature_results
+        failures.append(f"Missing or invalid {system} packed array evidence")
+    nature_results = records("nature-native.json")
+    if len(nature_results) != 1 or any(
+        result.get("passed") is not True
+        or result.get("runtime") != "native"
+        or result.get("controller_system") != system
+        or result.get("worker_platform", {}).get("system") != system
+        or (
+            windows
+            and result.get("worker_platform", {}).get("machine", "").lower()
+            not in {"amd64", "x86_64"}
         )
+        or result.get("native_aer_installed") is not False
+        or result.get("array_transport") is not True
+        or result.get("binary_matches_fcidump") is not True
+        or result.get("rohf_spin_verified") is not True
+        for result in nature_results
     ):
-        passed = False
-    for result in cpu_results:
-        expected = versions.get("packages", {})
-        for name in ("qiskit", "qiskit-ibm-runtime"):
-            target = expected.get(name, {}).get("version")
-            if name == "qiskit-ibm-runtime" and result.get("python", "").startswith("3.10."):
-                target = runtime310
-            if result.get("versions", {}).get(name) != target:
-                passed = False
-    if any(result.get("status") != "passed" for result in smoke_results):
-        passed = False
-    packages = versions.get("packages", {})
+        failures.append(f"Missing or invalid native {system} PySCF evidence")
+    passed = not failures
     fingerprint = hashlib.sha256(
         json.dumps(
             {
+                "target": target,
+                "failures": failures,
+                "algorithm_versions": [result.get("versions") for result in algorithms],
                 "packages": packages,
                 "runtime310": runtime310,
                 "checks": checks,
@@ -250,20 +291,20 @@ def make_report(directory, needs):
         ).encode()
     ).hexdigest()
     heading = (
-        "PASS — dependency-free core, optional engines, CPU/OS compatibility and CUDA packaging"
+        f"PASS - {system} CPU, modular installation, native PySCF and "
+        + ("Windows algorithm workflows" if windows else "CUDA packaging")
         if passed
-        else "FAIL — review required"
+        else "FAIL - review required"
     )
     lines = [
-        "# York compatibility review",
+        f"# York {system} compatibility review",
         "",
         heading,
         "",
         f"Tested source commit: `{os.environ.get('GITHUB_SHA', 'local')}`.",
         "",
-        "**GPU execution: NOT TESTED by hosted CI.** A successful CUDA build/ELF check is not",
-        "proof that Aer can execute on a physical GPU. These are targeted smoke checks,",
-        "not an exhaustive Python/OS/Qiskit compatibility certification.",
+        "**GPU execution: NOT TESTED by hosted CI.**",
+        "Results apply only to the selected platform and the tested configurations.",
         "",
         "## Latest stable release inventory",
         "",
@@ -274,12 +315,13 @@ def make_report(directory, needs):
         lines.append(
             f"| {name} | {entry['version']} | {entry.get('requires_python') or 'unspecified'} |"
         )
-    lines += [
-        "",
-        f"Python 3.10 compatibility target: IBM Runtime {runtime310 or 'unknown'} "
-        "(latest stable admitting 3.10 by Requires-Python). "
-        "Python 3.11+ checks use the global stable version above.",
-    ]
+    if not windows:
+        lines += [
+            "",
+            f"Python 3.10 compatibility target: IBM Runtime {runtime310 or 'unknown'} "
+            "(latest stable admitting 3.10 by Requires-Python). "
+            "Python 3.11+ checks use the global stable version above.",
+        ]
     if versions.get("upstream_gpu_version_matches_cpu") is False:
         lines += [
             "",
@@ -287,6 +329,18 @@ def make_report(directory, needs):
         ]
     lines += ["", "## Job outcomes", "", "| Job | Outcome |", "| --- | --- |"]
     lines += [f"| {name} | {result} |" for name, result in checks.items()]
+    if failures:
+        lines += ["", "## Failed requirements", ""] + [f"- {reason}" for reason in failures]
+    if preset_verified:
+        preset = algorithms[0]["versions"]
+        lines += [
+            "",
+            "## Windows x64 algorithm preset",
+            "",
+            f"York Aer and lightweight backend passed Grover, VQE, QAOA, SamplerQNN and SQD. "
+            f"Native PySCF and Runtime local mode passed. "
+            f"Preset Qiskit {preset.get('qiskit')}, Runtime {preset.get('qiskit-ibm-runtime')}.",
+        ]
     lines += ["", "## Installed-wheel functional evidence", ""]
     for result in smoke_results:
         lines.append(
@@ -320,12 +374,18 @@ def make_report(directory, needs):
         "and unit tests for the CI tools. It is not an AI review or a human approval.",
         "No changes are automatically committed, merged, released, or sent upstream.",
     ]
-    return {"passed": passed, "fingerprint": fingerprint, "body": "\n".join(lines) + "\n"}
+    return {
+        "target": target,
+        "passed": passed,
+        "fingerprint": fingerprint,
+        "body": "\n".join(lines) + "\n",
+    }
 
 
-def packages_complete(versions):
+def packages_complete(versions, target):
     """A missing inventory must not turn a partial report into a pass."""
-    return all(versions.get("packages", {}).get(name, {}).get("version") for name in PACKAGES)
+    names = LINUX_PACKAGES if target == "linux" else PACKAGES
+    return all(versions.get("packages", {}).get(name, {}).get("version") for name in names)
 
 
 def main():
@@ -333,28 +393,37 @@ def main():
     subcommands = parser.add_subparsers(dest="command", required=True)
     inventory_parser = subcommands.add_parser("inventory")
     inventory_parser.add_argument("--output", type=Path, required=True)
+    inventory_parser.add_argument("--target", choices=("windows", "linux"), default="windows")
     wheel_parser = subcommands.add_parser("check-wheel")
     wheel_parser.add_argument("wheel", type=Path)
     wheel_parser.add_argument("--gpu", action="store_true")
     report_parser = subcommands.add_parser("report")
     report_parser.add_argument("--artifacts", type=Path, required=True)
+    report_parser.add_argument("--target", choices=("windows", "linux"), default="windows")
     args = parser.parse_args()
     if args.command == "inventory":
-        result = inventory()
+        result = inventory(args.target)
         write_json(args.output, result)
         output = os.environ.get("GITHUB_OUTPUT")
         if output:
             with open(output, "a", encoding="utf-8") as stream:
                 stream.write(f"qiskit={result['packages']['qiskit']['version']}\n")
                 stream.write(f"runtime={result['packages']['qiskit-ibm-runtime']['version']}\n")
-                stream.write(f"runtime310={result['runtime310']}\n")
+                if args.target == "linux":
+                    stream.write(f"runtime310={result['runtime310']}\n")
         print(json.dumps(result, indent=2))
     elif args.command == "check-wheel":
         print(json.dumps(check_wheel(args.wheel, args.gpu), indent=2))
     else:
-        result = make_report(args.artifacts, json.loads(os.environ.get("NEEDS_JSON", "{}")))
+        result = make_report(
+            args.artifacts, json.loads(os.environ.get("NEEDS_JSON", "{}")), args.target
+        )
         write_json(args.artifacts / "review.json", result)
         (args.artifacts / "review.md").write_text(result["body"], encoding="utf-8")
+        # Redirected Windows consoles can use a legacy code page even with -I.
+        # Keep Unicode diagnostics in the artifacts and escape only for stdout.
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(errors="backslashreplace")
         print(result["body"])
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:

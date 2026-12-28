@@ -47,58 +47,46 @@ schedules can be disabled after 60 days without repository activity. This is
 not a hard real-time scheduler. The separate Codex heartbeat still monitors
 the two upstream PRs and is not replaced by this workflow.
 
-Each run:
+**Windows x64 is the default target.** All PR, main push and scheduled checks
+run on Windows Server 2022 with CPython 3.12. No WSL, Bash, or separate OS runner
+is required for a Windows result. A missed or cancelled required job, missing
+evidence or a failed test causes the report to fail.
 
-1. Resolves the newest non-yanked stable Qiskit and IBM Runtime releases from
-   public PyPI metadata. Exact versions are installed; older resolver fallbacks
-   must not be reported as compatibility with the newest version.
-   Linux Python 3.10 has a separate Runtime target. The inventory selects the
-   newest stable non-yanked release with a file admitting 3.10 via Requires-Python.
-   Runtime 0.53.0 requires Python 3.11+, so 3.10 tests 0.52.1 while 3.11+ tests
-   the global latest. The report checks the actual installed version in each job.
-   The Qiskit target remains identical across all jobs.
-2. Builds the **York source**, not the upstream PyPI Aer wheel, on Linux x86-64
-   with Python 3.10–3.14 and setup-python's latest stable `3.x`, and on Windows
-   x86-64 and macOS 26 arm64 with Python 3.12. The CPU build uses the same Python
-   helper on all platforms and explicitly clears inherited CUDA build settings.
-3. Rejects accelerator dependencies in the full native CPU wheel. Runs `pip check`,
-   Bell shot sampling with automatic/statevector/density-matrix/stabilizer/
-   extended-stabilizer/MPS methods, exact statevector/density-matrix/unitary/
-   superoperator comparisons, a deterministic noise model, Aer SamplerV2 and
-   EstimatorV2, Runtime SamplerV2/EstimatorV2 local mode, and Runtime's
-   client-side Sampler when available in 0.50 or later. No IBM API credentials
-   or paid QPU calls are used.
-4. Builds a CUDA 12/Python 3.12 wheel in an NVIDIA CUDA 12.4.1 development
-   container. Checks distribution identity, CUDA dependency metadata,
-   generated C++/nvcc compiler selection, and the six relative ELF RPATHs.
-5. Checks Python syntax/undefined names, formats York tooling, and runs offline
-   monitor regression tests. This is not an exhaustive source/security review.
-   The upstream legacy deferred `BackendProperties` annotation has a
-   line-specific lint baseline; it does not suppress undefined-name checks
-   elsewhere in the module or in York tooling.
-6. Builds nine independent plugin/core wheels; proves dependency-free bare-core
-   installation and functional ideal CPU execution without native Aer in fresh
-   environments on Windows/Linux/macOS. Tests optional Qiskit primitives and
-   the native bridge separately from the lightweight path.
-   Both macOS checks share one hosted ARM64 runner to reduce queue pressure.
-   The lightweight tests still create fresh environments and publish their own evidence.
-   Tests Nature with PySCF absent on all three operating systems and a real
-   optional native PySCF H2 calculations on Linux and Windows x64.
-   Validates shared packed-array transport and records reproducible data benchmarks
-   on all three OSes; native molecular checks compare binary/text routes and ROHF spin.
-7. Saves a Markdown job summary and JSON/Markdown artifacts for 30 days. A
-   failed trusted run creates/updates **one** automated issue; an unchanged
-   failure is not reposted, and recovery closes only that automated issue.
-   PR runs have no issue-write job. Nothing is automatically merged or released.
-   Results from superseded source commits cannot reopen/update the current
-   failure issue. Notification jobs are serialized to avoid creation races.
-   Benchmark durations and peak allocations remain in the artifacts but are
-   excluded from the failure fingerprint because they vary between identical runs.
+1. Resolve current non-yanked stable Qiskit and IBM Runtime releases from PyPI.
+   The native wheel smoke test installs and checks those exact versions. The
+   report also lists upstream Aer as a version reference.
+2. Build York from source with MSVC and vcpkg. Check CPU wheel metadata,
+   dependencies, Bell sampling across simulation methods, exact statevector,
+   density matrix, unitary and superoperator results, amplitude damping, Aer
+   primitives and IBM Runtime local primitives. Run the accelerator contracts
+   and native bridge checks. No IBM API credentials or paid QPU calls are used.
+3. Install that Windows wheel in a separate environment with the pinned
+   [Windows preset](WINDOWS_NATIVE.md). Require the current commit's Grover,
+   VQE, QAOA, SamplerQNN and SQD results on both the York and lightweight
+   backends, plus the native PySCF and Runtime local checks.
+4. Build nine independent wheels and verify the dependency-free core,
+   lightweight CPU execution, Nature without PySCF, and shared packed arrays.
+   A separate environment tests native Windows PySCF with RHF and ROHF and
+   compares the binary and FCIDump routes.
+5. Check Python syntax, undefined names, formatting and offline CI regressions.
+   Store JSON, Markdown and wheel artifacts for 30 days. The report lists
+   failed requirements even when a build produces no results.
 
-Upstream CPU/GPU PyPI release differences are recorded as inventory information,
-not incorrectly attributed to a York patch regression. Unsupported Python
-requirements, install/build errors, and failed runtime checks remain visible
-as failed jobs rather than being hidden as successful compatibility.
+The trusted Windows workflow maintains one automated compatibility issue.
+A changed failure updates it and a passing Windows run closes it. PRs and
+manual Linux diagnostics cannot write to this issue. A stale commit cannot
+override the current branch's status. The fingerprint ignores benchmark
+timings and peak allocations, which remain available in the artifacts.
+
+### Optional Linux diagnostic
+
+Select **Run workflow** and choose `target=linux` to check Linux x86-64
+CPU wheels across Python 3.10–3.14 and the latest stable `3.x`, Linux modular
+and native PySCF execution, and standalone CUDA 12 packaging. The 3.10 job
+uses the latest stable Runtime admitting that interpreter by Requires-Python.
+Other jobs use the global latest Runtime. The CUDA validation covers metadata,
+compiler selection and six ELF RPATHs. It does not run a physical GPU.
+This diagnostic reports only Linux results.
 
 The hosted Linux CPU jobs reserve extra glibc static TLS with
 `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096` before Python starts.
@@ -121,9 +109,9 @@ build caches, virtual environments, or wheels. It creates separate
 The helper uses system C++ libraries by default, without CUDA or Thrust:
 
 - Linux: a C++ compiler, OpenBLAS, spdlog, and nlohmann-json development packages.
-  Ubuntu/Debian CI uses `libopenblas-dev libspdlog-dev nlohmann-json3-dev`.
+  The optional Ubuntu diagnostic uses `libopenblas-dev libspdlog-dev nlohmann-json3-dev`.
 - macOS: Xcode command-line tools and Homebrew `spdlog nlohmann-json libomp`.
-  Apple Accelerate provides BLAS. See the workflow for OpenMP CMake hints.
+  Apple Accelerate provides BLAS. Local builds are outside the Windows checks.
 - Windows: Visual Studio 2022 C++ build tools and vcpkg `spdlog` and
   `nlohmann-json` with the `x64-windows-static-md` triplet. Set
   `CMAKE_ARGS` to the vcpkg CMake toolchain and target triplet as in the workflow.
@@ -167,7 +155,7 @@ ROCm/HIP have separate entry points. CUDA requires a CUDA CuPy build, ROCm
 requires a HIP CuPy build, and Intel uses OpenCL. API 1 supports ideal
 statevector circuits, terminal measurements, and supported save instructions.
 Hosted CI builds both plugin wheels and runs contract tests against the built
-CPU package on Linux, Windows and macOS. Those tests are not GPU evidence.
+CPU package on Windows x64. Those tests do not exercise physical GPUs.
 
 The remaining instructions below describe the **older standalone native CUDA
 build**, which has broader Aer GPU features but shares the base import namespace.

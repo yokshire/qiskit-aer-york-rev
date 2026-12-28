@@ -156,9 +156,10 @@ its matrix dependencies out of the core.
 metadata, installs the core alone in a clean environment, then installs the
 light engines in another clean environment without native Aer. It tests CPU
 evolution against independent Qiskit references, sampling, parameter/register
-mapping and Qiskit primitives. Hosted CI runs this on Linux, Windows and macOS;
-it also tests Nature without PySCF and does not claim physical GPU validation.
-Array ownership/transport tests and a reproducible benchmark run on all three OSes.
+mapping and Qiskit primitives. Windows x64 CI runs this on CPython 3.12 and
+also checks Nature without PySCF, array ownership and transport, and a reproducible
+benchmark. Linux diagnostics are available by manual selection. The Windows
+report requires results for both the lightweight and full York backends.
 
 `tools/york_modular_gpu_smoke.py` requires native Aer to be absent and runs strict
 physical-device reference tests. Install the CPU statevector plugin too for its
