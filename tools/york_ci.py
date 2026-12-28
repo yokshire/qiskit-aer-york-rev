@@ -5,10 +5,12 @@ import argparse
 from datetime import datetime, timezone
 from email.parser import Parser
 import hashlib
+import importlib.metadata
 import json
 import os
 from pathlib import Path
 import sys
+import unittest
 import urllib.request
 import zipfile
 
@@ -19,6 +21,20 @@ from packaging.version import InvalidVersion, Version
 
 PACKAGES = ("qiskit", "qiskit-ibm-runtime", "qiskit-aer")
 LINUX_PACKAGES = (*PACKAGES, "qiskit-aer-gpu")
+# A successful but empty discovery (or a skipped optional dependency) is not
+# evidence that these previously separate York repairs work together.
+WINDOWS_REGRESSIONS = {
+    "test_backend_executor_option": 3,
+    "test_configuration_serialization": 1,
+    "test_extended_stabilizer_phase": 3,
+    "test_kraus_convergence": 2,
+    "test_mps_instance_settings": 3,
+    "test_mps_truncation": 1,
+    "test_noise_conversion_errors": 1,
+    "test_noise_transformation_psd": 1,
+    "test_sampler_v2_errors": 3,
+    "test_shot_branch_pruning": 1,
+}
 CUDA_REQUIREMENTS = {
     "nvidia-cuda-runtime-cu12",
     "nvidia-nvjitlink-cu12",
@@ -117,6 +133,55 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def complete_regressions(result):
+    """Require the installed-wheel tests, not just successful CI job exits."""
+    counts = result.get("successes", {})
+    return (
+        result.get("passed") is True
+        and result.get("source_commit") == os.environ.get("GITHUB_SHA")
+        and result.get("skipped") == 0
+        and isinstance(counts, dict)
+        and all(type(value) is int and value >= 0 for value in counts.values())
+        and result.get("tests_run") == sum(counts.values())
+        and all(counts.get(name, 0) >= minimum for name, minimum in WINDOWS_REGRESSIONS.items())
+    )
+
+
+def windows_regressions(output):
+    """Run the native regressions outside the checkout's import path."""
+    if sys.platform != "win32" or not sys.flags.isolated:
+        raise RuntimeError("Use the Windows wheel environment's python -I")
+    import qiskit_aer
+
+    owners = importlib.metadata.packages_distributions().get("qiskit_aer", [])
+    if [canonicalize_name(name) for name in owners] != ["qiskit-aer-york-rev"]:
+        raise RuntimeError(f"Expected the installed York CPU wheel alone, found {owners}")
+    if not Path(qiskit_aer.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
+        raise RuntimeError("York must be imported from the isolated environment")
+
+    class RegressionResult(unittest.TextTestResult):
+        def addSuccess(self, test):
+            super().addSuccess(test)
+            name = test.__class__.__module__
+            successes[name] = successes.get(name, 0) + 1
+
+    successes = {}
+    tests = Path(__file__).resolve().parents[1] / "test" / "york"
+    suite = unittest.TestLoader().discover(str(tests))
+    result = unittest.TextTestRunner(verbosity=2, resultclass=RegressionResult).run(suite)
+    evidence = {
+        "passed": result.wasSuccessful(),
+        "source_commit": os.environ.get("GITHUB_SHA"),
+        "tests_run": result.testsRun,
+        "skipped": len(result.skipped),
+        "successes": successes,
+    }
+    evidence["passed"] = complete_regressions(evidence)
+    write_json(output, evidence)
+    if not evidence["passed"]:
+        raise RuntimeError(f"Windows regression coverage failed or incomplete: {evidence}")
+
+
 def windows_algorithms_passed(result):
     """Require the Windows preset to exercise both York engines with this checkout."""
     checks = result.get("checks", {})
@@ -168,6 +233,7 @@ def make_report(directory, needs, target="windows"):
         failures.append("Incomplete release inventory")
 
     smoke_results = records("smoke-*.json")
+    regressions = records("windows-regressions.json") if windows else []
     algorithms = []
     preset_verified = False
     if windows:
@@ -177,6 +243,8 @@ def make_report(directory, needs, target="windows"):
         preset_verified = len(algorithms) == 1 and windows_algorithms_passed(algorithms[0])
         if not preset_verified:
             failures.append("Missing or invalid Windows x64 York algorithm evidence")
+        if len(regressions) != 1 or not complete_regressions(regressions[0]):
+            failures.append("Missing or invalid Windows native regression evidence")
     else:
         linux_versions = {".".join(r.get("python", "").split(".")[:2]) for r in smoke_results}
         if (
@@ -256,6 +324,7 @@ def make_report(directory, needs, target="windows"):
                 "target": target,
                 "failures": failures,
                 "algorithm_versions": [result.get("versions") for result in algorithms],
+                "regressions": regressions,
                 "packages": packages,
                 "runtime310": runtime310,
                 "checks": checks,
@@ -342,6 +411,10 @@ def make_report(directory, needs, target="windows"):
             f"Preset Qiskit {preset.get('qiskit')}, Runtime {preset.get('qiskit-ibm-runtime')}.",
         ]
     lines += ["", "## Installed-wheel functional evidence", ""]
+    if len(regressions) == 1 and complete_regressions(regressions[0]):
+        lines.append(
+            f"- Windows native regressions: {regressions[0]['tests_run']} passed, 0 skipped."
+        )
     for result in smoke_results:
         lines.append(
             f"- {result.get('platform', {}).get('system', 'unknown OS')} "
@@ -397,6 +470,8 @@ def main():
     wheel_parser = subcommands.add_parser("check-wheel")
     wheel_parser.add_argument("wheel", type=Path)
     wheel_parser.add_argument("--gpu", action="store_true")
+    regression_parser = subcommands.add_parser("windows-regressions")
+    regression_parser.add_argument("--output", type=Path, required=True)
     report_parser = subcommands.add_parser("report")
     report_parser.add_argument("--artifacts", type=Path, required=True)
     report_parser.add_argument("--target", choices=("windows", "linux"), default="windows")
@@ -414,6 +489,8 @@ def main():
         print(json.dumps(result, indent=2))
     elif args.command == "check-wheel":
         print(json.dumps(check_wheel(args.wheel, args.gpu), indent=2))
+    elif args.command == "windows-regressions":
+        windows_regressions(args.output)
     else:
         result = make_report(
             args.artifacts, json.loads(os.environ.get("NEEDS_JSON", "{}")), args.target

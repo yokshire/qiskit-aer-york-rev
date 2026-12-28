@@ -226,6 +226,14 @@ jobs:
           $wheels = @(Get-ChildItem -LiteralPath artifacts/wheels -Filter '*-win_amd64.whl')
           if ($wheels.Count -ne 1) { throw "Expected one Windows York CPU wheel" }
           python -I tools/york_windows.py install --york-wheel $wheels[0].FullName --features algorithms ml chemistry runtime sqd
+      - name: Check native regressions on the installed Windows wheel
+        run: |
+          # Test-only optimizer; never add it to the York distribution or default preset.
+          .\.venv-york\Scripts\python.exe -I -m pip install --only-binary=:all: 'cvxpy==1.10.0'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv-york\Scripts\python.exe -I -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv-york\Scripts\python.exe -I tools/york_ci.py windows-regressions --output artifacts/windows-regressions.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: york-windows-native
@@ -239,6 +247,7 @@ jobs:
         with:
           name: york-cpu-${{ env.EVIDENCE_LABEL }}
           path: |
+            artifacts/windows-regressions.json
             artifacts/smoke-*.json
             artifacts/cpu-wheel.json
             artifacts/installed-versions.txt
