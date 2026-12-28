@@ -452,10 +452,11 @@ class AerBackend(Backend, ABC):
         # Compile circuits
         circuits, noise_model = self._compile(circuits, **run_options)
 
-        if self._target is not None:
-            aer_circuits, idx_maps = assemble_circuits(circuits, self.configuration().basis_gates)
-        else:
-            aer_circuits, idx_maps = assemble_circuits(circuits)
+        memory = run_options.get("memory")
+        if memory is None:
+            memory = getattr(self.options, "memory", False)
+        basis_gates = self.configuration().basis_gates if self._target is not None else None
+        aer_circuits, idx_maps = assemble_circuits(circuits, basis_gates, memory=memory)
         if parameter_binds:
             run_options["parameterizations"] = self._convert_binds(
                 circuits, parameter_binds, idx_maps
@@ -639,7 +640,11 @@ class AerBackend(Backend, ABC):
         # TODO: in the future this could be replaced with an options class
         #       for the simulators like configuration/properties to show all
         #       available options
-        if hasattr(self._configuration, key):
+        # York: configuration.memory is a capability, options.memory requests
+        # per-shot output. Do not silently turn the latter into a config edit.
+        if hasattr(self._configuration, key) and not (
+            key == "memory" and hasattr(self._options, key)
+        ):
             self._set_configuration_option(key, value)
         elif hasattr(self._properties, key):
             self._set_properties_option(key, value)
