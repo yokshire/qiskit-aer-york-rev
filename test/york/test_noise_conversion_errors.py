@@ -17,7 +17,8 @@ class TestNoiseConversionErrors(unittest.TestCase):
         for method in ("statevector", "density_matrix"):
             for threads in (1, 2):
                 with self.subTest(method=method, threads=threads):
-                    code = textwrap.dedent(f"""
+                    code = textwrap.dedent(
+                        f"""
                         from qiskit import QuantumCircuit
                         from qiskit.circuit.library import Initialize
                         from qiskit_aer import AerSimulator
@@ -40,7 +41,8 @@ class TestNoiseConversionErrors(unittest.TestCase):
                             assert "invalid instruction 'initialize'" in str(error), str(error)
                         else:
                             raise AssertionError('original conversion error was lost')
-                        """)
+                        """
+                    )
                     result = subprocess.run(
                         [sys.executable, "-I", "-c", code],
                         capture_output=True,

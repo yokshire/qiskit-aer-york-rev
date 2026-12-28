@@ -16,13 +16,13 @@ Statevector quantum state class.
 import copy
 import numpy as np
 
-from qiskit.circuit import Gate, QuantumCircuit, Instruction
+from qiskit.circuit import QuantumCircuit, Instruction
 from qiskit.quantum_info.states import Statevector
 
 from qiskit_aer import AerSimulator
 from .aer_state import AerState
 from ...backends.aerbackend import AerError
-from ...backends.backend_utils import BASIS_GATES
+from ...backends.backend_utils import BASIS_GATES, requires_decomposition
 
 
 class AerStatevector(Statevector):
@@ -228,7 +228,7 @@ class AerStatevector(Statevector):
 
         # York: a circuit converted to a generic Gate or Instruction can be
         # named after a builtin. Its definition, not its name, is authoritative.
-        if type(inst) in (Gate, Instruction) and inst.definition is not None:
+        if requires_decomposition(inst):
             applied = False
         elif basis_gates and inst.name in basis_gates:
             if inst.name in ["u3", "u"]:

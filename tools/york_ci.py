@@ -27,7 +27,7 @@ WINDOWS_REGRESSIONS = {
     "test_backend_executor_option": 3,
     "test_configuration_serialization": 1,
     "test_extended_stabilizer_phase": 3,
-    "test_instruction_identity": 4,
+    "test_instruction_identity": 5,
     "test_kraus_convergence": 2,
     "test_mps_instance_settings": 3,
     "test_mps_truncation": 1,

@@ -5,6 +5,7 @@ import unittest
 
 import numpy as np
 from qiskit import QuantumCircuit
+from qiskit.circuit import Gate
 from qiskit.quantum_info import DensityMatrix, Statevector
 
 from qiskit_aer import AerError, AerSimulator
@@ -12,6 +13,24 @@ from qiskit_aer.quantum_info import AerDensityMatrix, AerStatevector
 
 
 class TestInstructionIdentity(unittest.TestCase):
+    def test_custom_gate_subclass_is_not_a_standard_gate(self):
+        class CustomX(Gate):
+            def __init__(self, name):
+                super().__init__(name, 1, [])
+                definition = QuantumCircuit(1)
+                definition.x(0)
+                self.definition = definition
+
+        for name in ("barrier", "reset", "z", "h"):
+            with self.subTest(name=name):
+                circuit = QuantumCircuit(1)
+                circuit.append(CustomX(name), [0])
+                np.testing.assert_allclose(AerStatevector(circuit).data, [0, 1])
+                np.testing.assert_allclose(AerDensityMatrix(circuit).data, np.diag([0, 1]))
+                circuit.measure_all()
+                with self.assertRaisesRegex(AerError, "decompose"):
+                    AerSimulator().run(circuit, shots=8).result()
+
     def test_composite_is_not_a_builtin_operation(self):
         simulator = AerSimulator(method="statevector")
         for name in ("barrier", "measure", "reset", "z", "save_statevector", "save_expval"):

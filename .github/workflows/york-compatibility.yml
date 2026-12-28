@@ -75,8 +75,9 @@ jobs:
         run: black --check --target-version py310 tools/york_ci.py tools/york_smoke.py tools/york_build.py tools/york_plugin_ci.py tools/york_accelerator_smoke.py tools/york_modular_ci.py tools/york_modular_gpu_smoke.py tools/york_nature_smoke.py tools/york_data_benchmark.py tools/york_tests qiskit_aer/accelerators core data integrations drivers engines accelerators test/modular test/accelerators
       - name: Check Windows environment tool
         run: |
-          ruff check --select E9,F63,F7,F82 tools/york_windows.py
-          black --check --target-version py310 tools/york_windows.py
+          ruff check --select E9,F63,F7,F82 tools/york_windows.py test/york
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          black --check --target-version py310 tools/york_windows.py test/york
       - name: Automation regression tests
         run: python -m unittest discover -s tools/york_tests -v
 

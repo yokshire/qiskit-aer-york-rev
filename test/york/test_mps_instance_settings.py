@@ -19,7 +19,8 @@ class TestMPSInstanceSettings(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_multiqubit_temporary_settings_and_moved_metadata(self):
-        self.run_case("""
+        self.run_case(
+            """
             from qiskit import QuantumCircuit
             from qiskit.quantum_info import random_statevector, random_unitary
             from qiskit_aer import AerSimulator
@@ -43,10 +44,12 @@ class TestMPSInstanceSettings(unittest.TestCase):
                 assert all(len(s) <= 1 for s in bonds), (kind, tuple(map(len, bonds)))
                 # Moving the last saved state must clear tensors, not its configuration.
                 assert result.results[0].metadata['matrix_product_state_max_bond_dimension'] == 1
-            """)
+            """
+        )
 
     def test_copy_preserves_observable_truncation(self):
-        self.run_case("""
+        self.run_case(
+            """
             from qiskit import QuantumCircuit
             from qiskit_aer import AerSimulator
             operations = [
@@ -75,10 +78,12 @@ class TestMPSInstanceSettings(unittest.TestCase):
             # The initial instance-settings port instead yields .0178728898523.
             observed = result.data()['rho'].data[6, 6].real
             assert abs(observed - .005791249905146464) < 1e-8, observed
-            """)
+            """
+        )
 
     def test_initializing_another_state_does_not_change_truncation(self):
-        code = textwrap.dedent("""
+        code = textwrap.dedent(
+            """
             from qiskit import QuantumCircuit
             from qiskit.quantum_info import Statevector
             from qiskit_aer.quantum_info.states.aer_state import AerState
@@ -106,7 +111,8 @@ class TestMPSInstanceSettings(unittest.TestCase):
                 circuit.h(1)
                 circuit.cx(1, 3)
                 assert actual.equiv(Statevector(circuit)), (other_bond, other_threshold, actual)
-            """)
+            """
+        )
         result = subprocess.run(
             [sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=45
         )

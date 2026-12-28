@@ -22,14 +22,7 @@ from concurrent.futures import Executor
 import uuid
 import numpy as np
 
-from qiskit.circuit import (
-    QuantumCircuit,
-    Clbit,
-    ClassicalRegister,
-    Gate,
-    Instruction,
-    ParameterExpression,
-)
+from qiskit.circuit import QuantumCircuit, Clbit, ClassicalRegister, ParameterExpression
 from qiskit.circuit.classical.expr import Expr, Unary, Binary, Var, Value, ExprVisitor, iter_vars
 from qiskit.circuit.classical.types import Bool, Uint
 from qiskit.circuit.library import Initialize
@@ -66,7 +59,7 @@ from qiskit_aer.backends.controller_wrappers import (
     AerConfig,
 )
 
-from .backend_utils import circuit_optypes, CircuitHeader
+from .backend_utils import circuit_optypes, CircuitHeader, requires_decomposition
 from ..library.control_flow_instructions import AerMark, AerJump, AerStore
 
 
@@ -906,12 +899,8 @@ def _assemble_op(
     label = operation.label
     # York: to_gate() and to_instruction() keep arbitrary circuit names.
     # A raw composite called "z" or "barrier" is not the native operation.
-    if type(operation) in (Gate, Instruction) and operation.definition is not None:
+    if requires_decomposition(operation):
         raise AerError(f"unknown instruction: {name}; decompose custom instructions before running")
-    if isinstance(operation, Gate) and (
-        name in ("measure", "barrier", "reset") or name.startswith(("save_", "set_"))
-    ):
-        raise AerError(f"Invalid gate name {name!r}; decompose custom gates before running")
     params = operation.params if hasattr(operation, "params") else None
     copied = False
 

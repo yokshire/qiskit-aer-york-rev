@@ -10,7 +10,8 @@ import unittest
 
 class TestMPSTruncation(unittest.TestCase):
     def test_threshold_and_discarded_weight(self):
-        code = textwrap.dedent("""
+        code = textwrap.dedent(
+            """
             import re
             from qiskit import QuantumCircuit
             from qiskit_aer import AerSimulator
@@ -47,7 +48,8 @@ class TestMPSTruncation(unittest.TestCase):
             assert result.success, result.status
             log = result.results[0].metadata['MPS_log_data']
             assert 'discarded_value=0.5' in log, log
-            """)
+            """
+        )
         result = subprocess.run(
             [sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=45
         )
