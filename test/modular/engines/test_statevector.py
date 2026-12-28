@@ -15,6 +15,40 @@ from qiskit_aer_york_qiskit import save_statevector
 
 
 class EngineTests(unittest.TestCase):
+    def test_custom_gate_names_do_not_select_instructions(self):
+        backend = Simulator()
+        for name in ("barrier", "measure", "save_statevector", "save_expval"):
+            with self.subTest(name=name):
+                subcircuit = QuantumCircuit(1, name=name)
+                subcircuit.x(0)
+                circuit = QuantumCircuit(1, 1)
+                circuit.append(subcircuit.to_gate(), [0])
+                circuit.barrier()
+                circuit.measure(0, 0)
+                result = backend.run(circuit, shots=8).result()
+                self.assertEqual(result.get_counts(), {"1": 8})
+                self.assertEqual(result.results[0].metadata["gate_count"], 1)
+
+    def test_saved_data_cannot_be_overwritten_by_measurements(self):
+        backend = Simulator()
+        for label, memory in (("counts", False), ("counts", True), ("memory", True)):
+            with self.subTest(label=label, memory=memory):
+                circuit = QuantumCircuit(1, 1)
+                circuit.x(0)
+                save_statevector(circuit, label)
+                circuit.measure(0, 0)
+                with self.assertRaisesRegex(SimulationError, f"Save label.*{label}"):
+                    backend.run(circuit, shots=8, memory=memory).result()
+
+        # A save is still allowed when no result field would overwrite it.
+        circuit = QuantumCircuit(1, 1)
+        circuit.x(0)
+        save_statevector(circuit, "memory")
+        circuit.measure(0, 0)
+        result = backend.run(circuit, shots=8, memory=False).result()
+        np.testing.assert_allclose(result.data()["memory"].data, [0, 1])
+        self.assertEqual(result.get_counts(), {"1": 8})
+
     def test_precision_aware_unitary_validation(self):
         from qiskit.circuit.library import UnitaryGate
 

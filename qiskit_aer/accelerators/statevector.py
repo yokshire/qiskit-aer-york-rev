@@ -13,7 +13,7 @@ import uuid
 
 import numpy as np
 from qiskit import QuantumCircuit
-from qiskit.circuit import Gate
+from qiskit.circuit import Barrier, Gate, Measure
 from qiskit.quantum_info import Operator, Pauli, Statevector
 from qiskit.result import Result
 
@@ -99,7 +99,7 @@ def _bind_circuits(circuits, binds):
             )
 
 
-def _plan(circuit, *, precision="double"):
+def _plan(circuit, *, precision="double", memory=False):
     """Validate the whole circuit before any GPU allocation or execution."""
     plan = []
     # Qiskit widens complex64 inputs to complex128 without recovering rounded bits.
@@ -112,15 +112,23 @@ def _plan(circuit, *, precision="double"):
         clbits = tuple(circuit.find_bit(bit).index for bit in instruction.clbits)
         if getattr(operation, "condition", None) is not None:
             raise AerError("GPU plugins do not support classical conditions")
-        if operation.name == "barrier":
+        # A user-defined gate can have the same name as an instruction.
+        if isinstance(operation, Barrier):
             continue
-        if operation.name == "measure":
+        if isinstance(operation, Measure):
+            if not measuring:
+                for key in ("counts", "memory") if memory else ("counts",):
+                    if key in labels:
+                        raise AerError(f"Save label {key!r} conflicts with measurement output")
             measuring = True
             plan.append(("measure", qubits, clbits))
             continue
         if measuring:
             raise AerError("GPU plugins require all measurements to be terminal")
-        if operation.name in ("save_statevector", "save_expval"):
+        if not isinstance(operation, Gate) and operation.name in (
+            "save_statevector",
+            "save_expval",
+        ):
             allowed_subtypes = ("single",) if operation.name == "save_statevector" else ("average",)
             if getattr(operation, "_subtype", None) not in allowed_subtypes:
                 raise AerError("GPU plugins do not support conditional or per-shot saves")
@@ -155,7 +163,10 @@ def _execute(backend, provider, circuits, binds, options, job_id):
     started = time.perf_counter()
     bound = list(_bind_circuits(circuits, binds))
     precision = options.get("precision", "double")
-    plans = [_plan(circuit, precision=precision) for circuit in bound]
+    plans = [
+        _plan(circuit, precision=precision, memory=options.get("memory", False))
+        for circuit in bound
+    ]
     rng = np.random.default_rng(options.get("seed_simulator"))
     shots = int(options.get("shots", 1024))
     results = []

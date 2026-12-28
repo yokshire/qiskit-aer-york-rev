@@ -63,6 +63,40 @@ class PluginContractTests(unittest.TestCase):
     def backend(self, **kwargs):
         return AerSimulator(accelerator="test", **kwargs)
 
+    def test_custom_gate_names_do_not_select_instructions(self):
+        backend = self.backend()
+        for name in ("barrier", "measure", "save_statevector", "save_expval"):
+            with self.subTest(name=name):
+                subcircuit = QuantumCircuit(1, name=name)
+                subcircuit.x(0)
+                circuit = QuantumCircuit(1, 1)
+                circuit.append(subcircuit.to_gate(), [0])
+                circuit.barrier()
+                circuit.measure(0, 0)
+                result = backend.run(circuit, shots=8).result()
+                self.assertEqual(result.get_counts(), {"1": 8})
+                self.assertEqual(result.results[0].metadata["gpu_gate_count"], 1)
+
+    def test_saved_data_cannot_be_overwritten_by_measurements(self):
+        backend = self.backend()
+        for label, memory in (("counts", False), ("counts", True), ("memory", True)):
+            with self.subTest(label=label, memory=memory):
+                circuit = QuantumCircuit(1, 1)
+                circuit.x(0)
+                circuit.save_statevector(label=label)
+                circuit.measure(0, 0)
+                with self.assertRaisesRegex(AerError, f"Save label.*{label}"):
+                    backend.run(circuit, shots=8, memory=memory).result()
+
+        # A save is still allowed when no result field would overwrite it.
+        circuit = QuantumCircuit(1, 1)
+        circuit.x(0)
+        circuit.save_statevector(label="memory")
+        circuit.measure(0, 0)
+        result = backend.run(circuit, shots=8, memory=False).result()
+        np.testing.assert_allclose(result.data()["memory"].data, [0, 1])
+        self.assertEqual(result.get_counts(), {"1": 8})
+
     def test_single_precision_unitary_and_counts_only(self):
         circuit = QuantumCircuit(1, 1)
         matrix = np.array([[1, 1], [1, -1]], dtype=np.complex64) / np.sqrt(np.float32(2))

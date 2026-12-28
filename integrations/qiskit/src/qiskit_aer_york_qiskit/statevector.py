@@ -14,7 +14,7 @@ import uuid
 
 import numpy as np
 from qiskit import QuantumCircuit
-from qiskit.circuit import Gate
+from qiskit.circuit import Barrier, Gate, Measure
 from qiskit.quantum_info import Operator, Pauli, Statevector
 from qiskit.result import Result
 
@@ -109,7 +109,7 @@ def _bind_circuits(circuits, binds):
             )
 
 
-def _plan(circuit, matrices=None, stats=None, *, precision="double"):
+def _plan(circuit, matrices=None, stats=None, *, precision="double", memory=False):
     """Validate the whole circuit before any state allocation or execution."""
     plan = []
     # Qiskit widens complex64 inputs to complex128 without recovering rounded bits.
@@ -125,15 +125,23 @@ def _plan(circuit, matrices=None, stats=None, *, precision="double"):
         clbits = tuple(circuit.find_bit(bit).index for bit in instruction.clbits)
         if getattr(operation, "condition", None) is not None:
             raise AerError("Statevector plugins do not support classical conditions")
-        if operation.name == "barrier":
+        # A user-defined gate can have the same name as an instruction.
+        if isinstance(operation, Barrier):
             continue
-        if operation.name == "measure":
+        if isinstance(operation, Measure):
+            if not measuring:
+                for key in ("counts", "memory") if memory else ("counts",):
+                    if key in labels:
+                        raise AerError(f"Save label {key!r} conflicts with measurement output")
             measuring = True
             plan.append(("measure", qubits, clbits))
             continue
         if measuring:
             raise AerError("Statevector plugins require all measurements to be terminal")
-        if operation.name in ("save_statevector", "save_expval"):
+        if not isinstance(operation, Gate) and operation.name in (
+            "save_statevector",
+            "save_expval",
+        ):
             allowed_subtypes = ("single",) if operation.name == "save_statevector" else ("average",)
             if getattr(operation, "_subtype", None) not in allowed_subtypes:
                 raise AerError("Statevector plugins do not support conditional or per-shot saves")
@@ -183,7 +191,7 @@ def _execute(backend, provider, circuits, binds, options, job_id):
     matrices = OrderedDict()
     plan_stats = [{} for _ in bound]
     plans = [
-        _plan(circuit, matrices, stats, precision=precision)
+        _plan(circuit, matrices, stats, precision=precision, memory=options.get("memory", False))
         for circuit, stats in zip(bound, plan_stats)
     ]
     del matrices
