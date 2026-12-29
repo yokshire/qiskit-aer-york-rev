@@ -14,7 +14,7 @@ It does not replace or close upstream PRs #2458 and #2459 in
   `$ORIGIN` RPATH fix, including both verification tools and release notes.
 - York module train: **0.3.0** (plugin API 1). The default Windows preset
   installs `qiskit-aer-york-core`, the Qiskit integration and CPU statevector.
-- Native implementation: `qiskit-aer-york-runtime` 0.17.2.post2.dev1. Its
+- Native implementation: `qiskit-aer-york-runtime` 0.17.2.post2.dev2. Its
   historical version identifies the bundled Aer implementation, not York's
   plugin API or the version of the Qiskit SDK.
 - Optional legacy import layer: `qiskit-aer-york-compat` 0.3.0. It requires

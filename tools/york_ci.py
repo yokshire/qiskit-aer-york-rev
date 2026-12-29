@@ -25,6 +25,7 @@ LINUX_PACKAGES = (*PACKAGES, "qiskit-aer-gpu")
 # evidence that these previously separate York repairs work together.
 WINDOWS_REGRESSIONS = {
     "test_backend_executor_option": 3,
+    "test_classical_conditions": 4,
     "test_configuration_serialization": 1,
     "test_extended_stabilizer_phase": 3,
     "test_instruction_identity": 5,

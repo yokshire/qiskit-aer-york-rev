@@ -17,7 +17,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 YORK_VERSION = "0.3.0"
-NATIVE_VERSION = "0.17.2.post2.dev1"
+NATIVE_VERSION = "0.17.2.post2.dev2"
 PREFIX = "qiskit-aer-york-"
 PROJECTS = {
     "core": "core",

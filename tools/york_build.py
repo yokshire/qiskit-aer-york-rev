@@ -182,18 +182,19 @@ def build(qiskit_version, runtime_version, label, use_conan=False, split=False):
             source=source,
             environment=runtime_environment,
         )
-        run(
-            runtime_python,
-            "-I",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            source / "test/york_compat",
-            "-v",
-            source=source,
-            environment=runtime_environment,
-        )
+        for suite in ("test/york_compat", "test/terra/expression"):
+            run(
+                runtime_python,
+                "-I",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                source / suite,
+                "-v",
+                source=source,
+                environment=runtime_environment,
+            )
     run(runtime_python, "-m", "pip", "check", source=source, environment=runtime_environment)
     with (source / "artifacts/installed-versions.txt").open("w", encoding="utf-8") as stream:
         run(

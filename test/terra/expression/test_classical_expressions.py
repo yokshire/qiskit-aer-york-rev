@@ -11,15 +11,26 @@
 # that they have been altered from the originals.
 
 """
-Tests for utility functions to create device noise model.
+York: exercise the installed controller through the supported Aer import.
 """
 
-from test.terra.common import QiskitAerTestCase
+import unittest
 
-from qiskit.providers.aer.backends.controller_wrappers import *
+from qiskit_aer.backends.controller_wrappers import (
+    AerBinaryExpr,
+    AerBinaryOp,
+    AerBool,
+    AerBoolValue,
+    AerCast,
+    AerUint,
+    AerUintValue,
+    AerUnaryExpr,
+    AerUnaryOp,
+    AerVar,
+)
 
 
-class TestClassicalExpressions(QiskitAerTestCase):
+class TestClassicalExpressions(unittest.TestCase):
     """Testing classical expressions"""
 
     def test_eval_uint(self):
@@ -28,31 +39,19 @@ class TestClassicalExpressions(QiskitAerTestCase):
         self.assertEqual(AerUintValue(32, 1).eval_uint(""), 1)
         self.assertEqual(AerUintValue(32, 10).eval_uint(""), 10)
 
-        try:
+        with self.assertRaises(ValueError):
             AerBoolValue(False).eval_uint("")
-            self.fail("do not reach here")
-        except Exception:
-            pass
 
-        try:
+        with self.assertRaises(ValueError):
             AerBoolValue(True).eval_uint("")
-            self.fail("do not reach here")
-        except Exception:
-            pass
 
     def test_eval_bool(self):
         """test eval_bool of uint and bool"""
-        try:
+        with self.assertRaises(ValueError):
             AerUintValue(32, 0).eval_bool("")
-            self.fail("do not reach here")
-        except Exception:
-            pass
 
-        try:
+        with self.assertRaises(ValueError):
             AerUintValue(32, 1).eval_bool("")
-            self.fail("do not reach here")
-        except Exception:
-            pass
 
         self.assertEqual(AerBoolValue(False).eval_bool(""), False)
         self.assertEqual(AerBoolValue(True).eval_bool(""), True)
@@ -101,33 +100,14 @@ class TestClassicalExpressions(QiskitAerTestCase):
             True,
         )
 
-        # !(0ul): Error
-        try:
-            AerUnaryExpr(AerUnaryOp.LogicNot, AerUintValue(3, 0))
-            self.fail("do not reach here")
-        except Exception:
-            pass
+        # York: Qiskit casts integers to bool before applying logical NOT.
+        for value in (0, 1, 2):
+            cast = AerCast(AerBool(), AerUintValue(3, value))
+            self.assertEqual(AerUnaryExpr(AerUnaryOp.LogicNot, cast).eval_bool(""), not value)
 
-        # !(1ul): Error
-        try:
-            AerUnaryExpr(AerUnaryOp.LogicNot, AerUintValue(3, 1))
-            self.fail("do not reach here")
-        except Exception:
-            pass
-
-        # ~(False): Error
-        try:
-            AerUnaryExpr(AerUnaryOp.BitNot, AerBoolValue(False))
-            self.fail("do not reach here")
-        except Exception:
-            pass
-
-        # ~(True): Error
-        try:
-            AerUnaryExpr(AerUnaryOp.BitNot, AerBoolValue(True))
-            self.fail("do not reach here")
-        except Exception:
-            pass
+        for value in (False, True):
+            operand = AerBoolValue(value)
+            self.assertEqual(AerUnaryExpr(AerUnaryOp.BitNot, operand).eval_bool(""), not value)
 
         # ~(0b000) = 0b111
         self.assertEqual(AerUnaryExpr(AerUnaryOp.BitNot, AerUintValue(3, 0)).eval_uint(""), 0b111)
@@ -174,11 +154,8 @@ class TestClassicalExpressions(QiskitAerTestCase):
             True,
         )
         # (1 && 1): Error
-        try:
+        with self.assertRaises(ValueError):
             AerBinaryExpr(AerBinaryOp.LogicAnd, AerUintValue(3, 1), AerUintValue(3, 1))
-            self.fail("do not reach here")
-        except Exception:
-            pass
 
         # (False || False) = False
         self.assertEqual(
@@ -209,11 +186,8 @@ class TestClassicalExpressions(QiskitAerTestCase):
             True,
         )
         # (1 || 1): Error
-        try:
+        with self.assertRaises(ValueError):
             AerBinaryExpr(AerBinaryOp.LogicOr, AerUintValue(3, 1), AerUintValue(3, 1))
-            self.fail("do not reach here")
-        except Exception:
-            pass
 
         # (False == False) = True
         self.assertEqual(
@@ -267,18 +241,12 @@ class TestClassicalExpressions(QiskitAerTestCase):
             True,
         )
         # (False < False): error
-        try:
+        with self.assertRaises(ValueError):
             AerBinaryExpr(AerBinaryOp.Less, AerBoolValue(False), AerBoolValue(False))
-            self.fail("do not reach here")
-        except Exception:
-            pass
 
         # (False < True): error
-        try:
+        with self.assertRaises(ValueError):
             AerBinaryExpr(AerBinaryOp.Less, AerBoolValue(False), AerBoolValue(True))
-            self.fail("do not reach here")
-        except Exception:
-            pass
         # (1 < 1) = False
         self.assertEqual(
             AerBinaryExpr(AerBinaryOp.Less, AerUintValue(3, 1), AerUintValue(3, 1)).eval_bool(""),
@@ -291,11 +259,8 @@ class TestClassicalExpressions(QiskitAerTestCase):
         )
 
         # (False <= True): error
-        try:
+        with self.assertRaises(ValueError):
             AerBinaryExpr(AerBinaryOp.LessEqual, AerBoolValue(False), AerBoolValue(True))
-            self.fail("do not reach here")
-        except Exception:
-            pass
         # (1 <= 1) = False
         self.assertEqual(
             AerBinaryExpr(AerBinaryOp.LessEqual, AerUintValue(3, 1), AerUintValue(3, 1)).eval_bool(
@@ -312,11 +277,8 @@ class TestClassicalExpressions(QiskitAerTestCase):
         )
 
         # (False > True): error
-        try:
+        with self.assertRaises(ValueError):
             AerBinaryExpr(AerBinaryOp.Greater, AerBoolValue(False), AerBoolValue(True))
-            self.fail("do not reach here")
-        except Exception:
-            pass
         # (1 > 1) = False
         self.assertEqual(
             AerBinaryExpr(AerBinaryOp.Greater, AerUintValue(3, 1), AerUintValue(3, 1)).eval_bool(
@@ -333,11 +295,8 @@ class TestClassicalExpressions(QiskitAerTestCase):
             True,
         )
         # (False >= True): error
-        try:
+        with self.assertRaises(ValueError):
             AerBinaryExpr(AerBinaryOp.GreaterEqual, AerBoolValue(False), AerBoolValue(True))
-            self.fail("do not reach here")
-        except Exception:
-            pass
         # (1 >= 1) = True
         self.assertEqual(
             AerBinaryExpr(
@@ -354,11 +313,8 @@ class TestClassicalExpressions(QiskitAerTestCase):
         )
 
         # (False & True): Uint -> error
-        try:
+        with self.assertRaises(ValueError):
             AerBinaryExpr(AerBinaryOp.BitAnd, AerBoolValue(False), AerBoolValue(True)).eval_uint("")
-            self.fail("do not reach here")
-        except Exception:
-            pass
         # (False & True) = False
         self.assertEqual(
             AerBinaryExpr(AerBinaryOp.BitAnd, AerBoolValue(False), AerBoolValue(True)).eval_bool(
@@ -381,12 +337,9 @@ class TestClassicalExpressions(QiskitAerTestCase):
             0b000,
         )
 
-        # (False | True): error
-        try:
-            AerBinaryExpr(AerBinaryOp.BitOr, AerBoolValue(False), AerBoolValue(True))
-            self.fail("do not reach here")
-        except Exception:
-            pass
+        self.assertTrue(
+            AerBinaryExpr(AerBinaryOp.BitOr, AerBoolValue(False), AerBoolValue(True)).eval_bool("")
+        )
         # (0b001 | 0b001) = 0b001
         self.assertEqual(
             AerBinaryExpr(
@@ -402,23 +355,20 @@ class TestClassicalExpressions(QiskitAerTestCase):
             0b011,
         )
 
-        # (False ^ True): error
-        try:
-            AerBinaryExpr(AerBinaryOp.BitOr, AerBoolValue(False), AerBoolValue(True))
-            self.fail("do not reach here")
-        except Exception:
-            pass
+        self.assertTrue(
+            AerBinaryExpr(AerBinaryOp.BitXor, AerBoolValue(False), AerBoolValue(True)).eval_bool("")
+        )
         # (0b001 ^ 0b001) = 0b000
         self.assertEqual(
             AerBinaryExpr(
-                AerBinaryOp.BitOr, AerUintValue(3, 0b001), AerUintValue(3, 0b001)
+                AerBinaryOp.BitXor, AerUintValue(3, 0b001), AerUintValue(3, 0b001)
             ).eval_uint(""),
-            0b001,
+            0b000,
         )
         # (0b001 ^ 0b010) = 0b011
         self.assertEqual(
             AerBinaryExpr(
-                AerBinaryOp.BitOr, AerUintValue(3, 0b001), AerUintValue(3, 0b010)
+                AerBinaryOp.BitXor, AerUintValue(3, 0b001), AerUintValue(3, 0b010)
             ).eval_uint(""),
             0b011,
         )

@@ -54,7 +54,7 @@ class YorkCITests(unittest.TestCase):
                         "qiskit": "1.0.0",
                         "qiskit-ibm-runtime": "0.9.0" if minor == 10 else "1.0.0",
                         **(
-                            {"qiskit-aer-york-runtime": "0.17.2.post2.dev1"}
+                            {"qiskit-aer-york-runtime": "0.17.2.post2.dev2"}
                             if target == "windows"
                             else {}
                         ),
@@ -110,7 +110,7 @@ class YorkCITests(unittest.TestCase):
                     "aer_packages": ["qiskit-aer-york-compat", "qiskit-aer-york-runtime"],
                     "versions": {
                         "qiskit-aer-york-compat": "0.3.0",
-                        "qiskit-aer-york-runtime": "0.17.2.post2.dev1",
+                        "qiskit-aer-york-runtime": "0.17.2.post2.dev2",
                         "qiskit": "1.0.0",
                         "qiskit-ibm-runtime": "1.0.0",
                     },

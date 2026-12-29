@@ -119,6 +119,13 @@ Hosted Windows CI does not certify a physical GPU.
 
 ## Numerical behavior
 
+Use native build `0.17.2.post2.dev2` or later for typed classical expressions.
+The earlier standalone and first split build could wrap high register bits
+in `expr.equal` and invert `Uint` to `Bool`. Expressions use 1–64-bit unsigned
+integers; wider operands are rejected. Tuple conditions such as
+`circuit.if_test((register, mask))` use a different path and can be wider.
+The migration option preserves the old binary, not fixes made after it was built.
+
 The lightweight and accelerator adapters execute supported custom unitary
 gates by their matrices, even if their names coincide with directives. The
 native controller expects decomposed instructions. For a named composite
