@@ -55,6 +55,16 @@ class YorkCITests(unittest.TestCase):
                 },
             )
         if target == "windows":
+            CI.write_json(
+                path / "windows-regressions.json",
+                {
+                    "passed": True,
+                    "source_commit": CI.os.environ.get("GITHUB_SHA"),
+                    "tests_run": sum(CI.WINDOWS_REGRESSIONS.values()),
+                    "skipped": 0,
+                    "successes": CI.WINDOWS_REGRESSIONS,
+                },
+            )
             common = dict(
                 bell={"00": 64, "11": 64},
                 grover="11",
@@ -133,6 +143,7 @@ class YorkCITests(unittest.TestCase):
             report = CI.make_report(path, jobs)
             self.assertTrue(report["passed"], report["body"])
             self.assertIn("Windows x64 algorithm preset", report["body"])
+            self.assertIn("Windows native regressions:", report["body"])
             self.assertNotIn("CUDA packaging", report["body"])
             for state in ("skipped", "cancelled", "abandoned", "failure"):
                 jobs["windows-native"] = {"result": state}
@@ -147,6 +158,7 @@ class YorkCITests(unittest.TestCase):
                 "data-windows-2022.json",
                 "nature-native.json",
                 "windows-native.json",
+                "windows-regressions.json",
             ):
                 with self.subTest(filename=filename):
                     self.successful_evidence(path)
@@ -174,6 +186,11 @@ class YorkCITests(unittest.TestCase):
                 ("windows-native.json", ("checks", "york_aer"), {"grover": "11"}),
                 ("windows-native.json", ("checks", "york_statevector"), {}),
                 ("windows-native.json", ("passed",), False),
+                ("windows-regressions.json", ("passed",), False),
+                ("windows-regressions.json", ("source_commit",), "stale"),
+                ("windows-regressions.json", ("skipped",), 1),
+                ("windows-regressions.json", ("tests_run",), 0),
+                ("windows-regressions.json", ("successes",), {}),
                 ("modular-windows-2022.json", ("nature_without_pyscf",), False),
             ]:
                 with self.subTest(filename=filename, keys=keys):
@@ -186,6 +203,17 @@ class YorkCITests(unittest.TestCase):
                     node[keys[-1]] = value
                     CI.write_json(file, record)
                     self.assertFalse(CI.make_report(path, self.needs())["passed"])
+
+    def test_unrelated_passes_cannot_replace_missing_regressions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            self.successful_evidence(path)
+            file = path / "windows-regressions.json"
+            record = json.loads(file.read_text(encoding="utf-8"))
+            counts = record["successes"]
+            counts["unrelated"] = counts.pop("test_shot_branch_pruning")
+            CI.write_json(file, record)
+            self.assertFalse(CI.make_report(path, self.needs())["passed"])
 
     def test_linux_diagnostics_need_their_own_matrix_and_cuda_evidence(self):
         with tempfile.TemporaryDirectory() as directory:

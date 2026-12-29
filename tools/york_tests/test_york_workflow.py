@@ -6,6 +6,18 @@ import unittest
 
 
 class YorkWorkflowTests(unittest.TestCase):
+    def test_retarget_and_installed_windows_regressions(self):
+        workflow = (
+            Path(__file__).parents[2] / ".github/workflows/york-compatibility.yml"
+        ).read_text(encoding="utf-8")
+        trigger = workflow.split("\n  pull_request:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("types: [opened, synchronize, reopened, edited]", trigger)
+        windows = workflow.split("\n  windows-native:\n", 1)[1].split("\n  cuda-wheel:\n", 1)[0]
+        self.assertIn(
+            r".\.venv-york\Scripts\python.exe -I tools/york_ci.py windows-regressions", windows
+        )
+        self.assertIn("            artifacts/windows-regressions.json", windows)
+
     def test_non_windows_builds_require_explicit_dispatch(self):
         workflow = (
             Path(__file__).parents[2] / ".github/workflows/york-compatibility.yml"

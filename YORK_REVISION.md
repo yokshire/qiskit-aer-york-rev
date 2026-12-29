@@ -44,10 +44,9 @@ deterministic testing/reporting, **not** an AI code review.
 
 GitHub schedules can be delayed/dropped under load and public-repository
 schedules can be disabled after 60 days without repository activity. This is
-not a hard real-time scheduler. The separate Codex heartbeat still monitors
-the two upstream PRs and is not replaced by this workflow.
+not a hard real-time scheduler. No local Codex task is required.
 
-**Windows x64 is the default target.** All PR, main push and scheduled checks
+**Windows x64 is the supported native execution target.** All PR, main push and scheduled checks
 run on Windows Server 2022 with CPython 3.12. No WSL, Bash, or separate OS runner
 is required for a Windows result. A missed or cancelled required job, missing
 evidence or a failed test causes the report to fail.
@@ -60,6 +59,10 @@ evidence or a failed test causes the report to fail.
    density matrix, unitary and superoperator results, amplitude damping, Aer
    primitives and IBM Runtime local primitives. Run the accelerator contracts
    and native bridge checks. No IBM API credentials or paid QPU calls are used.
+   The installed Windows wheel must also pass the native regression suite in
+   `test/york`. Its report checks coverage per module and rejects skipped
+   cases. CVXPY is installed for the noise approximation test only, not as a
+   required dependency of the distributed simulator.
 3. Install that Windows wheel in a separate environment with the pinned
    [Windows preset](WINDOWS_NATIVE.md). Require the current commit's Grover,
    VQE, QAOA, SamplerQNN and SQD results on both the York and lightweight
@@ -78,7 +81,7 @@ manual Linux diagnostics cannot write to this issue. A stale commit cannot
 override the current branch's status. The fingerprint ignores benchmark
 timings and peak allocations, which remain available in the artifacts.
 
-### Optional Linux diagnostic
+### Optional diagnostic outside the Windows support target
 
 Select **Run workflow** and choose `target=linux` to check Linux x86-64
 CPU wheels across Python 3.10–3.14 and the latest stable `3.x`, Linux modular
@@ -127,25 +130,12 @@ a development wheel for the build platform, not a portable release wheel.
 Existing Aer APIs/imports and simulation methods are retained. IBM Runtime is
 installed for verification only; the package itself does not require it.
 
-## Active maintenance
+## Maintenance
 
-A separate Codex scheduled task returns to the existing project chat every
-three hours. It checks new stable releases, upstream changes, York issues and
-reviews, and CI evidence. Reproducible compatibility failures, GPU packaging
-or execution bugs, functional regressions, and missing regression coverage
-can be repaired with focused tests on a York maintenance branch and submitted
-as a pull request. No change is required when there is no concrete problem.
-
-Maintenance preserves the Aer API, licenses, attribution, and AI disclosure.
-New user-facing features, public API changes, large refactors, and upstream
-synchronization require a concrete proposal and user decision. The task does
-not directly update `main`, merge pull requests, publish releases, or perform
-paid QPU calls. The two upstream PR branches and their separate monitor remain
-untouched. Only meaningful findings, completed fixes, and decisions are reported.
-
-This local maintenance task requires the computer and Codex desktop app to
-remain running, with the project available. GitHub compatibility checks run
-independently. See the [scheduled-task documentation](https://learn.chatgpt.com/docs/automations).
+GitHub Actions checks compatibility; it does not repair or merge code. Keep
+changes on York branches, preserve the Aer API, licenses, attribution, and AI
+disclosure, and include an installed-wheel regression for each fix. The native
+Windows checks do not depend on a local scheduler, WSL, or a cloud QPU.
 
 ## Optional GPU execution boundary
 

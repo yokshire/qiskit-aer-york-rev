@@ -1,0 +1,21 @@
+---
+fixes:
+  - |
+    York's lightweight and accelerator statevector adapters now distinguish
+    user gates from barriers, measurements and save instructions. Saves that
+    would be overwritten by terminal counts or per-shot memory are rejected
+    before state allocation.
+  - |
+    The native circuit assembler no longer executes generic composite
+    instructions as unrelated builtins based on their names. Decompose
+    custom operations before sending them to the native controller.
+    AerStatevector and AerDensityMatrix follow the composite definition,
+    including nested circuit phases. The simulator's memory option requests
+    per-shot output instead of changing the backend's advertised capability.
+  - |
+    The Windows native bundle now propagates noise conversion errors, uses
+    the correct shot-branch iterator, keeps MPS truncation settings per state,
+    and handles discarded Schmidt coefficients and Hermitian solver failures.
+    SamplerV2 preserves backend errors and resolves seeds once. Backend
+    executor overrides, open_pulse serialization and noise approximation with
+    redundant operators are covered by installed-wheel regression tests.

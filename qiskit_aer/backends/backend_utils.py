@@ -20,7 +20,9 @@ from math import log2
 from types import SimpleNamespace
 
 import psutil
-from qiskit.circuit import QuantumCircuit
+from qiskit.circuit import Barrier, Gate, Instruction, QuantumCircuit
+from qiskit.circuit.library import DiagonalGate, Initialize, PauliGate, UnitaryGate
+from qiskit.circuit.library.standard_gates import get_standard_gate_name_mapping
 from qiskit.result import ProbDistribution
 from qiskit.quantum_info import Clifford
 
@@ -40,6 +42,34 @@ MAX_QUBITS_STATEVECTOR = int(log2(SYSTEM_MEMORY_GB * (1024**3) / 16))
 # loaded at runtime by the simulator extension
 LIBRARY_DIR = os.path.dirname(__file__)
 aer_initialize_libraries(LIBRARY_DIR)
+
+# York: do not dispatch a user operation as a builtin merely by its name.
+# Use Qiskit's public base classes, including for singleton standard gates.
+_NATIVE_OPERATION_TYPES = {
+    name: op.base_class for name, op in get_standard_gate_name_mapping().items()
+}
+_NATIVE_OPERATION_TYPES.update(
+    barrier=Barrier,
+    initialize=Initialize,
+    unitary=UnitaryGate,
+    diagonal=DiagonalGate,
+    pauli=PauliGate,
+)
+
+
+def requires_decomposition(operation):
+    """Identify composite instructions and custom classes shadowing native names."""
+    if type(operation) in (Gate, Instruction):
+        # Keep opaque low-level instructions such as register-wide measurement.
+        if operation.definition is not None:
+            return True
+        if type(operation) is Instruction:
+            return False
+    native_type = _NATIVE_OPERATION_TYPES.get(operation.name)
+    if native_type is not None:
+        return not isinstance(operation, native_type)
+    return isinstance(operation, Gate) and operation.name.startswith(("save_", "set_"))
+
 
 LEGACY_METHOD_MAP = {
     "statevector_cpu": ("statevector", "CPU"),

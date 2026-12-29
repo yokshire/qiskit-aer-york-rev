@@ -25,6 +25,7 @@ graft integrations
 graft engines
 graft drivers
 graft test/modular
+graft test/york
 prune core/build
 prune integrations/qiskit/build
 prune integrations/nature/build

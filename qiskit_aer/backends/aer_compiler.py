@@ -59,7 +59,7 @@ from qiskit_aer.backends.controller_wrappers import (
     AerConfig,
 )
 
-from .backend_utils import circuit_optypes, CircuitHeader
+from .backend_utils import circuit_optypes, CircuitHeader, requires_decomposition
 from ..library.control_flow_instructions import AerMark, AerJump, AerStore
 
 
@@ -668,7 +668,7 @@ def generate_aer_config(
     return config
 
 
-def assemble_circuit(circuit: QuantumCircuit, basis_gates=None):
+def assemble_circuit(circuit: QuantumCircuit, basis_gates=None, *, memory=False):
     """assemble circuit object mapped to AER::Circuit"""
 
     num_qubits = circuit.num_qubits
@@ -723,6 +723,15 @@ def assemble_circuit(circuit: QuantumCircuit, basis_gates=None):
     num_of_aer_ops = 0
     index_map = []
     for inst in circuit.data:
+        # York: a native classical register emits counts even without explicit
+        # measurements. A save with the same key corrupts result formatting.
+        op = inst.operation
+        if (
+            num_memory
+            and op.name.startswith("save_")
+            and (op.label == "counts" or (memory and op.label == "memory"))
+        ):
+            raise AerError(f"Save label {op.label!r} conflicts with measurement output")
         # To convert to a qobj-style conditional, insert a bfunc prior
         # to the conditional instruction to map the creg ?= val condition
         # onto a gating register bit.
@@ -888,6 +897,10 @@ def _assemble_op(
     clbits = [clbit_indices[clbit] for clbit in inst.clbits]
     name = operation.name
     label = operation.label
+    # York: to_gate() and to_instruction() keep arbitrary circuit names.
+    # A raw composite called "z" or "barrier" is not the native operation.
+    if requires_decomposition(operation):
+        raise AerError(f"unknown instruction: {name}; decompose custom instructions before running")
     params = operation.params if hasattr(operation, "params") else None
     copied = False
 
@@ -1050,12 +1063,15 @@ def _assemble_op(
     return num_of_aer_ops
 
 
-def assemble_circuits(circuits: List[QuantumCircuit], basis_gates: list = None) -> List[AerCircuit]:
+def assemble_circuits(
+    circuits: List[QuantumCircuit], basis_gates: list = None, *, memory=False
+) -> List[AerCircuit]:
     """converts a list of Qiskit circuits into circuits mapped AER::Circuit
 
     Args:
         circuits: circuit(s) to be converted
         basis_gates (list): supported gates to be converted
+        memory (bool): reserve the per-shot memory result key when applicable
 
     Returns:
         a list of circuits to be run on the Aer backends and
@@ -1075,11 +1091,8 @@ def assemble_circuits(circuits: List[QuantumCircuit], basis_gates: list = None) 
             # Generate AerCircuit from the input circuit
             aer_qc_list, idx_maps = assemble_circuits(circuits=[qc])
     """
-    if basis_gates is not None:
-        basis_gates_set = set(basis_gates)
-        aer_circuits, idx_maps = zip(
-            *[assemble_circuit(circuit, basis_gates_set) for circuit in circuits]
-        )
-    else:
-        aer_circuits, idx_maps = zip(*[assemble_circuit(circuit) for circuit in circuits])
+    basis_gates_set = set(basis_gates) if basis_gates is not None else None
+    aer_circuits, idx_maps = zip(
+        *(assemble_circuit(circuit, basis_gates_set, memory=memory) for circuit in circuits)
+    )
     return list(aer_circuits), list(idx_maps)

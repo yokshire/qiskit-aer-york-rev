@@ -22,7 +22,7 @@ from qiskit.quantum_info.states import Statevector
 from qiskit_aer import AerSimulator
 from .aer_state import AerState
 from ...backends.aerbackend import AerError
-from ...backends.backend_utils import BASIS_GATES
+from ...backends.backend_utils import BASIS_GATES, requires_decomposition
 
 
 class AerStatevector(Statevector):
@@ -226,7 +226,11 @@ class AerStatevector(Statevector):
         params = inst.params
         applied = True
 
-        if basis_gates and inst.name in basis_gates:
+        # York: a circuit converted to a generic Gate or Instruction can be
+        # named after a builtin. Its definition, not its name, is authoritative.
+        if requires_decomposition(inst):
+            applied = False
+        elif basis_gates and inst.name in basis_gates:
             if inst.name in ["u3", "u"]:
                 aer_state.apply_u(qubits[0], params[0], params[1], params[2])
             elif inst.name == "h":
@@ -286,6 +290,8 @@ class AerStatevector(Statevector):
             definition = inst.definition
             if definition is inst or definition is None:
                 raise AerError("cannot decompose " + inst.name)
+            if definition.global_phase != 0:
+                aer_state.apply_global_phase(definition.global_phase)
             AerStatevector._aer_evolve_circuit(
                 aer_state, definition, qubits, basis_gates, custom_insts
             )
