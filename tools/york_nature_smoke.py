@@ -29,7 +29,7 @@ def main():
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if importlib.util.find_spec("qiskit_aer") is not None:
+    if any(importlib.util.find_spec(name) for name in ("qiskit_aer", "qiskit_aer_york_runtime")):
         raise RuntimeError("This check requires native Aer to be absent")
     if args.runtime == "wsl" and importlib.util.find_spec("pyscf") is not None:
         raise RuntimeError("WSL evidence requires PySCF to be absent from the Windows controller")

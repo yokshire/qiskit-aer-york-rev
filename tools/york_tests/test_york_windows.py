@@ -2,6 +2,7 @@
 """Offline tests for Windows installation selection and bundle validation."""
 
 import argparse
+import json
 from pathlib import Path
 import runpy
 import tempfile
@@ -85,6 +86,50 @@ class WindowsPresetTests(unittest.TestCase):
         ]:
             with self.subTest(mode=mode), self.assertRaisesRegex(RuntimeError, "Unexpected Aer"):
                 WIN["check_layout"](mode, dict.fromkeys(names, "0.1.0"))
+
+    def test_bundle_installs_only_selected_modules_and_detects_stale_files(self):
+        # Small archive fixtures test only selection and file-integrity handling;
+        # the workflow builds and executes the actual MSVC extension separately.
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            for key in (*WIN["PROJECTS"], "runtime"):
+                name = PREFIX + key
+                native = key == "runtime"
+                version = WIN["NATIVE_VERSION"] if native else WIN["YORK_VERSION"]
+                stem = f"{name.replace('-', '_')}-{version}"
+                namespace = {"core": "qiskit_aer_york", "compat": "qiskit_aer"}.get(
+                    key, name.replace("-", "_")
+                )
+                tag = "cp312-cp312-win_amd64" if native else "py3-none-any"
+                with zipfile.ZipFile(folder / f"{stem}-{tag}.whl", "w") as archive:
+                    archive.writestr(
+                        f"{stem}.dist-info/METADATA", f"Name: {name}\nVersion: {version}\n"
+                    )
+                    archive.writestr(f"{namespace}/__init__.py", "")
+                    if native:
+                        archive.writestr(
+                            f"{namespace}/backends/controller_wrappers.cp312-win_amd64.pyd", ""
+                        )
+            WIN["manifest"](folder)
+            for options, mode, expected in [
+                ({}, "light", set()),
+                ({"native": True}, "native", {"native", "runtime"}),
+                ({"compat": True}, "york", {"native", "runtime", "compat"}),
+            ]:
+                actual, packages = plan(wheel_dir=folder, **options)
+                self.assertEqual(actual, mode)
+                keys = {
+                    Path(path).name.split("-")[0].removeprefix("qiskit_aer_york_")
+                    for path in packages
+                    if path.endswith(".whl")
+                }
+                self.assertEqual(keys, expected | {"core", "qiskit", "statevector"})
+            path = folder / "york-manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["wheels"][WIN["RUNTIME"]]["sha256"] = "0" * 64
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                plan(wheel_dir=folder, native=True)
 
     def test_renamed_legacy_or_wrong_namespace_cannot_pass_for_a_runtime(self):
         with tempfile.TemporaryDirectory() as temp:

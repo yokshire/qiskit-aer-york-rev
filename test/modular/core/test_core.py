@@ -75,6 +75,7 @@ class CoreTests(unittest.TestCase):
             "pyscf",
             "psi4",
             "qiskit_aer",
+            "qiskit_aer_york_runtime",
             "cupy",
             "pyopencl",
         ):

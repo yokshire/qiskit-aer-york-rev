@@ -1,6 +1,6 @@
 # GPU engines in the modular York simulator
 
-Version 0.2.0 GPU wheels depend on the lightweight core and optional Qiskit
+Version 0.3.0 GPU wheels depend on the lightweight core and optional Qiskit
 integration. They no longer require the full `qiskit-aer-york-rev` CPU bundle.
 See [modular installation and API](../MODULAR_ARCHITECTURE.md).
 
@@ -21,7 +21,8 @@ below after explicitly installing the full native bundle.
 
 ## Legacy native Aer accelerator API (API 1)
 
-The general-purpose CPU wheel owns `qiskit_aer`. These small, independent wheels
+The optional compatibility wheel (or the standalone older CPU wheel) owns
+`qiskit_aer`. These small, independent wheels
 own `qiskit_aer_york_opencl` and `qiskit_aer_york_cupy`. Installing or uninstalling
 a plugin leaves the CPU wheel intact. Using these legacy entry points requires
 York `0.17.2.post2.dev0` or later; older CPU wheels do not implement the protocol.
@@ -29,7 +30,7 @@ The modular `Simulator` API above has no native Aer dependency. None are publish
 
 ## Installation and selection
 
-First build/install the York CPU wheel, following the repository README. Use
+First install the [Windows compatibility preset](../WINDOWS_NATIVE.md). Use
 the Python interpreter in that environment for every command below.
 
 ```text

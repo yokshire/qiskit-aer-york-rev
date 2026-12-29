@@ -21,7 +21,9 @@ optional extras provide equivalent package presets.
 | `qiskit-aer-york-statevector` / `engines/statevector` | Ideal CPU statevector engine | Qiskit integration; no native Aer |
 | `qiskit-aer-york-opencl` / `accelerators/opencl` | OpenCL GPU statevector engine | Qiskit integration and PyOpenCL; vendor driver |
 | `qiskit-aer-york-cupy` / `accelerators/cupy` | CUDA or ROCm GPU statevector engine | Qiskit integration; separately selected CuPy SDK build |
-| `qiskit-aer-york-native` / `engines/native` | Full native Aer methods/noise and existing Aer primitives | Explicitly installs the full `qiskit-aer-york-rev` bundle |
+| `qiskit-aer-york-native` / `engines/native` | Bridge for `Simulator("native-aer")` | Requires an explicitly selected York runtime to execute; never selects upstream Aer |
+| `qiskit-aer-york-runtime` / split Windows build | Native C++ CPU methods, noise and primitives, under `qiskit_aer_york_runtime` | Qiskit, NumPy, SciPy, psutil, dateutil |
+| `qiskit-aer-york-compat` / `compat` | Legacy `qiskit_aer` import aliases | Exact York runtime; no second copy of the native controller |
 
 See [Nature/PySCF compatibility](NATURE_COMPATIBILITY.md) for portable integral
 input and native Windows execution. Chemistry runtimes never become
@@ -33,7 +35,7 @@ PySCF/Nature route, explicit mapped reuse and CPU/GPU transfer caches.
 
 The core wheel contains no C++ sources, native library, circuit framework or SDK.
 Installing an optional integration can still bring its own substantial dependencies.
-The native plugin is currently one complete Aer bundle: its C++ simulation methods
+The native runtime is currently one complete Aer bundle: its C++ simulation methods
 are not individually packaged. Splitting those native methods would require a
 separate native ABI and build refactor. New engines and integrations can already
 be delivered independently through the public plugin contract.
@@ -100,11 +102,39 @@ by the ROCm engine. See [GPU runtime and hardware limits](accelerators/README.md
 The Python packages are portable. Individual SDKs and vendor drivers determine
 which GPU paths work on an OS; ROCm support on every Windows GPU is not promised.
 
-To opt into the existing full native Aer bundle, first build/install the York
-CPU wheel using `tools/york_build.py`, then install `./core ./engines/native` and
-select `Simulator("native-aer", method="density_matrix")`. The native bundle owns
-`qiskit_aer` and must not coexist with upstream `qiskit-aer` distributions.
-Lightweight engines own separate namespaces and run without that bundle.
+Use the [Windows native preset](WINDOWS_NATIVE.md) with `--native` and a trusted
+wheel set for `Simulator("native-aer", method="density_matrix")`. The optional
+`--compat` preset also supplies the old import paths. The bridge accepts the
+earlier standalone York CPU wheel for migration, but rejects mixed or official
+Aer owners. Use separate environments for legacy and upstream comparisons.
+Lightweight plugins own separate namespaces and run without either full engine.
+
+## Discover capabilities without loading SDKs
+
+```python
+from qiskit_aer_york import Toolkit
+toolkit = Toolkit()
+for kind, entries in toolkit.inventory().items():
+    for entry in entries:
+        print(kind, entry.name, entry.version, entry.compatible, entry.capabilities)
+print(toolkit.describe("statevector").api_version)
+```
+
+These are static declarations, not a GPU or chemistry availability probe.
+For example the CuPy wheel advertises CUDA and HIP, but a CUDA installation
+does not supply HIP. Actual jobs must still verify device and precision.
+The wheel may include `york-plugin.json` as package data at the root of its
+entry point's import package, recorded in that distribution's file list:
+
+```json
+{"api_version": 1, "engine": {"myengine": ["cpu", "statevector"]}}
+```
+
+Use the registered kind and name; capabilities are unique nonempty strings.
+All first-party plugins ship descriptors. Legacy API-1 plugins without a file
+remain usable (`compatible is None`). A conflicting name, malformed declaration
+or unsupported API is rejected before calling the factory. The returned
+object must still implement the advertised integer `api_version`.
 
 ## Current lightweight engine capabilities
 

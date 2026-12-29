@@ -6,11 +6,13 @@ An unofficial independent customization of Qiskit Aer, now organized around a
 **dependency-free core and separately installed engines/integrations**. It is
 not an IBM/Qiskit-endorsed release. No York package is published to PyPI yet.
 
-For a **Windows x64 environment without WSL**, see [Windows native setup](WINDOWS_NATIVE.md).
+For a **Windows x64 environment without WSL**, see [Windows native setup](WINDOWS_NATIVE.md)
+or [한국어 설치 안내](START-WINDOWS.ko.md).
 From this checkout, `py -3.12 -I tools/york_windows.py install` creates a private
-environment with Qiskit, upstream Aer, York's lightweight engine and Algorithms.
-It runs circuit and algorithm checks on both backends. Use `--light` to omit Aer
-or `--york-wheel` to use a York CPU wheel in its place.
+environment with Qiskit, York's CPU statevector engine and Algorithms. **No
+official Aer or native C++ wheel is installed by default.** The command checks
+Bell sampling, Grover, VQE and QAOA. Add `--features algorithms chemistry` for
+native PySCF. GPU engines and old Aer imports are separate choices.
 
 Install only the registry and lazy dispatcher first:
 
@@ -41,13 +43,13 @@ print(Simulator("statevector").run(circuit, shots=1024).result().get_counts())
 
 Qiskit integration, CPU statevector, OpenCL GPU, CUDA/ROCm GPU and the full
 native Aer bridge are independent wheels. GPU engines run **without installing
-the full Aer CPU bundle**. Windows/Linux/macOS core and ideal CPU execution use
-the same API; GPU support depends on the selected runtime and driver.
+the full Aer CPU bundle**. Windows x64 is the supported native target. GPU
+support depends on the selected runtime, hardware and driver.
 
 See [package boundaries, installation and extension API](MODULAR_ARCHITECTURE.md)
 and [GPU runtime/hardware support](accelerators/README.md). The native plugin
-still installs the complete C++ Aer bundle when explicitly selected; its methods
-are not yet individually distributed. Unsupported ideal-engine operations
+uses a separately selected C++ wheel; its methods are not yet individually
+distributed. Unsupported ideal-engine operations
 fail explicitly and do not select another engine automatically.
 
 Qiskit Nature data/mapping and PySCF calculation are separate optional plugins.
@@ -60,18 +62,20 @@ provides packed molecular arrays, binary worker transport and memory-mapped
 reuse; shared circuit execution reduces repeated matrix validation, GPU uploads
 and host state transfers. See [data flow, examples and measurements](DATA_FLOW.md).
 
-## Existing native Aer bundle
+## Optional native engine and legacy imports
 
-`qiskit-aer-york-rev` remains the optional full CPU bundle and imports as
-`qiskit_aer`. It includes Aer's simulation methods, noise models and Aer
-primitives. Use a dedicated environment; it must not coexist with upstream
-`qiskit-aer` or `qiskit-aer-gpu`. IBM Runtime is optional.
+With a trusted [Windows wheel set](WINDOWS_NATIVE.md), select `--native` to
+run `Simulator("native-aer")` with noise and dynamic circuits. This loads
+`qiskit_aer_york_runtime`, not `qiskit_aer`. Select `--compat` instead to
+also support existing `from qiskit_aer import AerSimulator` scripts. Keep
+upstream comparisons (`--upstream`) in a separate environment. The old
+standalone `qiskit-aer-york-rev` wheel remains a migration option.
 
 In a clean source checkout with the platform's C++ compiler and development
 libraries installed, build and verify that bundle using:
 
 ```text
-python tools/york_build.py --qiskit <exact-qiskit-version> --runtime <exact-runtime-version>
+py -3.12 tools/york_build.py --split-windows --qiskit 2.6.3 --runtime 0.53.0
 ```
 
 CI targets **Windows x64 with CPython 3.12** on PRs, main pushes and scheduled runs.

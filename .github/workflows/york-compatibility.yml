@@ -227,9 +227,13 @@ jobs:
           Copy-Item -Path artifacts/plugin-wheels/*.whl -Destination artifacts/wheels
           python -I tools/york_windows.py manifest --wheel-dir artifacts/wheels
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -I tools/york_windows.py install --wheel-dir artifacts/wheels --venv artifacts/default-env --output artifacts/windows-default.json
+          New-Item -ItemType Directory -Path artifacts/tools,artifacts/accelerators | Out-Null
+          Copy-Item -LiteralPath tools/york_windows.py,tools/york_modular_gpu_smoke.py,tools/york_accelerator_smoke.py,tools/york_nature_smoke.py -Destination artifacts/tools
+          Copy-Item -LiteralPath LICENSE.txt,WINDOWS_NATIVE.md,YORK_REVISION.md,MODULAR_ARCHITECTURE.md,START-WINDOWS.ko.md,NATURE_COMPATIBILITY.md,DATA_FLOW.md -Destination artifacts
+          Copy-Item -LiteralPath accelerators/README.md -Destination artifacts/accelerators
+          python -I artifacts/tools/york_windows.py install --venv artifacts/default-env --output artifacts/windows-default.json
       - name: Verify native Windows algorithm workflows with the legacy facade
-        run: python -I tools/york_windows.py install --wheel-dir artifacts/wheels --compat --features algorithms ml chemistry runtime sqd
+        run: python -I artifacts/tools/york_windows.py install --compat --venv artifacts/compat-env --features algorithms ml chemistry runtime sqd --output artifacts/windows-native.json
       - name: Check native regressions on the installed Windows wheel
         run: |
           # Test-only optimizer; never add it to the York distribution or default preset.
@@ -246,6 +250,10 @@ jobs:
             artifacts/windows-native.json
             artifacts/wheels/*.whl
             artifacts/wheels/york-manifest.json
+            artifacts/tools/*.py
+            artifacts/*.md
+            artifacts/accelerators/README.md
+            artifacts/LICENSE.txt
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

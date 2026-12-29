@@ -49,7 +49,7 @@ def build_wheels(output):
     for wheel in wheels:
         with zipfile.ZipFile(wheel) as archive:
             names = archive.namelist()
-            if any(name.startswith("qiskit_aer/") for name in names):
+            if any(name.startswith(("qiskit_aer/", "qiskit_aer_york_runtime/")) for name in names):
                 raise RuntimeError("Plugin overwrites native Aer namespace")
             metadata = BytesParser().parsebytes(
                 archive.read(next(name for name in names if name.endswith(".dist-info/METADATA")))
@@ -61,10 +61,17 @@ def build_wheels(output):
                     raise RuntimeError("Core has a mandatory runtime dependency")
                 if any(name.endswith((".dll", ".so", ".pyd", ".dylib")) for name in names):
                     raise RuntimeError("Core contains native binaries")
-            elif distribution != "qiskit-aer-york-native" and any(
-                "qiskit-aer-york-rev" in requirement for requirement in requirements
-            ):
-                raise RuntimeError("Lightweight plugin depends on the full native bundle")
+            else:
+                if any(
+                    req.lower().startswith(
+                        ("qiskit-aer-york-rev", "qiskit-aer-york-runtime", "qiskit-aer-york-compat")
+                    )
+                    for req in requirements
+                ):
+                    raise RuntimeError("Plugin unexpectedly depends on the full native bundle")
+                descriptor = distribution.replace("-", "_") + "/york-plugin.json"
+                if json.loads(archive.read(descriptor))["api_version"] != 1:
+                    raise RuntimeError(f"Unexpected declared plugin API for {distribution}")
             if distribution == "qiskit-aer-york-nature" and any(
                 "pyscf" in requirement.lower() or "psi4" in requirement.lower()
                 for requirement in requirements
@@ -78,6 +85,7 @@ def build_wheels(output):
             evidence.append(
                 {
                     "name": distribution,
+                    "version": metadata["Version"],
                     "wheel": wheel.name,
                     "bytes": wheel.stat().st_size,
                     "requires_dist": requirements,

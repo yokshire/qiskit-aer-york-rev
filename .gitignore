@@ -34,6 +34,11 @@ test/.asv
 artifacts/
 .venv-york/
 .venv-windows/
+env-science/
+env-cuda/
+env-opencl/
+env-native/
+env-compat/
 .venv-york-build/
 
 docs/_build/

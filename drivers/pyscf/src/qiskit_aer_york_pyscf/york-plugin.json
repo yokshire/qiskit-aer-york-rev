@@ -1,6 +1,6 @@
 {
   "api_version": 1,
   "driver": {
-    "pyscf": ["native-worker", "rhf", "integrals"]
+    "pyscf": ["native-worker", "rhf", "rohf", "integrals"]
   }
 }

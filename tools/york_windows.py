@@ -56,6 +56,7 @@ AER_PACKAGES = {
     RUNTIME,
     COMPAT,
 }
+MODULE_PACKAGES = {PREFIX + key for key in PROJECTS}
 
 
 def wheel_record(path, package, version):
@@ -319,7 +320,7 @@ def check_layout(mode, versions):
         ):
             raise RuntimeError(f"Source or unrelated package shadows {namespace}")
     for name, version in versions.items():
-        if name in {PREFIX + key for key in PROJECTS} and version != YORK_VERSION:
+        if name in MODULE_PACKAGES and version != YORK_VERSION:
             raise RuntimeError(f"Unexpected York version for {name}: {version}")
     if RUNTIME in installed and versions[RUNTIME] != NATIVE_VERSION:
         raise RuntimeError(f"Unexpected native runtime version: {versions[RUNTIME]}")

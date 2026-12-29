@@ -32,7 +32,7 @@ RESPONSE = {"schema_version": 1, "format": "fcidump", "fcidump": FCIDUMP, "refer
 
 class NatureTests(unittest.TestCase):
     def test_absent_sdks_and_lazy_driver_discovery(self):
-        for name in ("pyscf", "psi4", "qiskit_aer"):
+        for name in ("pyscf", "psi4", "qiskit_aer", "qiskit_aer_york_runtime"):
             self.assertIsNone(importlib.util.find_spec(name), name)
             self.assertNotIn(name, sys.modules)
         self.assertIn("nature", {info.name for info in plugins("integration")})
