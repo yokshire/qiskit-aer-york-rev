@@ -45,4 +45,5 @@ data/build/
 integrations/*/build/
 drivers/*/build/
 engines/*/build/
+compat/build/
 

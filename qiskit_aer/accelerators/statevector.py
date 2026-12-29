@@ -17,8 +17,8 @@ from qiskit.circuit import Barrier, Gate, Measure
 from qiskit.quantum_info import Operator, Pauli, Statevector
 from qiskit.result import Result
 
-from qiskit_aer.aererror import AerError
-from qiskit_aer.jobs import AerJob
+from ..aererror import AerError
+from ..jobs import AerJob
 from . import load_accelerator
 
 SUPPORTED_OPTIONS = {

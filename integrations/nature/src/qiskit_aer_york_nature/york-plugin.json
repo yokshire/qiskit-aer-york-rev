@@ -1,0 +1,6 @@
+{
+  "api_version": 1,
+  "integration": {
+    "nature": ["fcidump", "integrals", "qubit-mapping", "estimator-v2"]
+  }
+}

@@ -21,7 +21,8 @@ from qiskit.exceptions import QiskitError
 from qiskit.quantum_info.states import DensityMatrix
 from qiskit.quantum_info.operators.predicates import is_hermitian_matrix
 
-from qiskit_aer import AerSimulator
+# York: resolve native imports within the installed runtime.
+from ... import AerSimulator
 from .aer_statevector import AerStatevector
 from .aer_state import AerState
 from ...backends.aerbackend import AerError

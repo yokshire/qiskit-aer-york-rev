@@ -412,7 +412,8 @@ class NoiseModel:
 
         # Add gate errors
         with catch_warnings():
-            filterwarnings("ignore", category=DeprecationWarning, module="qiskit_aer.noise")
+            # York: match this runtime, not a different installed Aer namespace.
+            filterwarnings("ignore", category=DeprecationWarning, module=__package__)
             gate_errors = basic_device_gate_errors(
                 properties,
                 gate_error=gate_error,
@@ -1005,7 +1006,7 @@ class NoiseModel:
                         filterwarnings(
                             "ignore",
                             category=DeprecationWarning,
-                            module="qiskit_aer.noise.errors.errorutils",
+                            module=f"{__package__}.errors.errorutils",
                         )
                         circ.append(
                             UnitaryGate(

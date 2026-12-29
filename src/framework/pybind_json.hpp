@@ -220,12 +220,19 @@ json_t JSON::iterable_to_json_list(const py::handle &obj) {
   return js;
 }
 
+// York: the isolated runtime cannot import the optional qiskit_aer facade.
+#ifdef YORK_RUNTIME_NAMESPACE
+#define AER_PYTHON_ROOT "qiskit_aer_york_runtime"
+#else
+#define AER_PYTHON_ROOT "qiskit_aer"
+#endif
 void std::to_json(json_t &js, const py::handle &obj) {
   static py::object PyNoiseModel =
-      py::module::import("qiskit_aer.noise.noise_model").attr("NoiseModel");
+      py::module::import(AER_PYTHON_ROOT ".noise.noise_model").attr("NoiseModel");
   static py::object PyCircuitHeader =
-      py::module::import("qiskit_aer.backends.backend_utils")
+      py::module::import(AER_PYTHON_ROOT ".backends.backend_utils")
           .attr("CircuitHeader");
+#undef AER_PYTHON_ROOT
   if (py::isinstance<py::float_>(obj)) {
     js = obj.cast<nl::json::number_float_t>();
   } else if (py::isinstance<py::bool_>(obj)) {

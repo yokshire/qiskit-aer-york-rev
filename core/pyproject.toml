@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qiskit-aer-york-core"
-version = "0.1.0"
+version = "0.3.0"
 description = "Dependency-free simulator plugin discovery and dispatch for York"
 requires-python = ">=3.10"
 dependencies = []
@@ -12,14 +12,16 @@ license = "Apache-2.0"
 license-files = ["LICENSE.txt"]
 
 [project.optional-dependencies]
-data = ["qiskit-aer-york-data>=0.1,<0.2"]
-statevector = ["qiskit-aer-york-statevector>=0.1,<0.2"]
-qiskit = ["qiskit-aer-york-qiskit>=0.1,<0.2"]
-nature = ["qiskit-aer-york-nature>=0.1,<0.2"]
-native = ["qiskit-aer-york-native>=0.1,<0.2"]
-opencl = ["qiskit-aer-york-opencl>=0.2,<0.3"]
-cuda12 = ["qiskit-aer-york-cupy[cuda12]>=0.2,<0.3"]
-rocm = ["qiskit-aer-york-cupy>=0.2,<0.3"]
+data = ["qiskit-aer-york-data>=0.3,<0.4"]
+statevector = ["qiskit-aer-york-statevector>=0.3,<0.4"]
+qiskit = ["qiskit-aer-york-qiskit>=0.3,<0.4"]
+nature = ["qiskit-aer-york-nature>=0.3,<0.4"]
+native = ["qiskit-aer-york-native>=0.3,<0.4", "qiskit-aer-york-runtime==0.17.2.post2.dev1"]
+compat = ["qiskit-aer-york-compat>=0.3,<0.4"]
+chemistry = ["qiskit-aer-york-nature>=0.3,<0.4", "qiskit-aer-york-pyscf[native]>=0.3,<0.4"]
+opencl = ["qiskit-aer-york-opencl>=0.3,<0.4"]
+cuda12 = ["qiskit-aer-york-cupy[cuda12]>=0.3,<0.4"]
+rocm = ["qiskit-aer-york-cupy>=0.3,<0.4"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

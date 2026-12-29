@@ -6,7 +6,7 @@ Plugins own separate Python namespaces. Importing Aer never imports a GPU SDK.
 
 from importlib.metadata import entry_points
 
-from qiskit_aer.aererror import AerError
+from ..aererror import AerError
 
 API_VERSION = 1
 ENTRY_POINT_GROUP = "qiskit_aer_york.accelerators"

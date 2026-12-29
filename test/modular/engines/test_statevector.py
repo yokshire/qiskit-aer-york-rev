@@ -90,6 +90,18 @@ class EngineTests(unittest.TestCase):
 
     def test_native_aer_is_absent(self):
         self.assertIsNone(importlib.util.find_spec("qiskit_aer"))
+        self.assertIsNone(importlib.util.find_spec("qiskit_aer_york_runtime"))
+
+    def test_installed_engine_contracts(self):
+        engines = {info.name: info for info in plugins()}
+        for engine in ("statevector", "cuda", "opencl", "rocm"):
+            self.assertIs(engines[engine].compatible, True)
+            self.assertIn("terminal-measurement", engines[engine].capabilities)
+            self.assertNotIn("noise", engines[engine].capabilities)
+        self.assertIn("cpu", engines["statevector"].capabilities)
+        self.assertIn("gpu", engines["cuda"].capabilities)
+        self.assertIn("device-dependent-fp64", engines["opencl"].capabilities)
+        self.assertEqual(Simulator().backend.backend_version, engines["statevector"].version)
 
     def test_gpu_sdk_discovery_is_lazy(self):
         names = {info.name for info in plugins()}

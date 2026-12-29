@@ -40,11 +40,12 @@ from qiskit.circuit.controlflow import (
 from qiskit.transpiler import PassManager
 from qiskit.transpiler.passes import Decompose
 
-from qiskit_aer.aererror import AerError
-from qiskit_aer.noise import NoiseModel
+# York: resolve native imports within the installed runtime.
+from ..aererror import AerError
+from ..noise import NoiseModel
 
 # pylint: disable=import-error, no-name-in-module
-from qiskit_aer.backends.controller_wrappers import (
+from .controller_wrappers import (
     AerUnaryExpr,
     AerUnaryOp,
     AerBinaryExpr,

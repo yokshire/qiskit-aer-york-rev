@@ -1,0 +1,6 @@
+{
+  "api_version": 1,
+  "integration": {
+    "qiskit": ["backend-v2", "sampler-v2", "estimator-v2"]
+  }
+}

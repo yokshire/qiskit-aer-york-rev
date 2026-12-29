@@ -1,0 +1,6 @@
+{
+  "api_version": 1,
+  "engine": {
+    "opencl": ["gpu", "opencl", "statevector", "terminal-measurement", "fp32", "device-dependent-fp64"]
+  }
+}

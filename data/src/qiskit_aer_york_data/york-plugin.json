@@ -1,0 +1,6 @@
+{
+  "api_version": 1,
+  "integration": {
+    "data": ["integral-bundle", "mmap", "frame-io"]
+  }
+}

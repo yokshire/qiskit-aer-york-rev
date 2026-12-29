@@ -19,7 +19,8 @@ import numpy as np
 from qiskit.circuit import QuantumCircuit, Instruction
 from qiskit.quantum_info.states import Statevector
 
-from qiskit_aer import AerSimulator
+# York: resolve native imports within the installed runtime.
+from ... import AerSimulator
 from .aer_state import AerState
 from ...backends.aerbackend import AerError
 from ...backends.backend_utils import BASIS_GATES, requires_decomposition
