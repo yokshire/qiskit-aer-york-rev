@@ -26,6 +26,32 @@ from qiskit_aer_york_qiskit.noise import (
 
 
 class MixedStateTests(unittest.TestCase):
+    def test_transpilation_preserves_channel_and_save_directives(self):
+        for engine in ("statevector", "density_matrix"):
+            backend = Simulator(engine).backend
+            q = QuantumCircuit(2)
+            q.h(0)
+            q.cx(0, 1)
+            if engine == "statevector":
+                save_statevector(q)
+            else:
+                q.append(amplitude_damping_error(0.25).to_instruction(), [1])
+            save_density_matrix(q)
+            save_expectation_value(q, "ZZ")
+            q.measure_all()
+            raw = backend.run(q, shots=128, seed_simulator=14).result()
+            compiled = transpile(q, backend, optimization_level=1, seed_transpiler=3)
+            evaluated = backend.run(compiled, shots=128, seed_simulator=14).result()
+            self.assertEqual(evaluated.get_counts(), raw.get_counts())
+            for label in ("statevector", "density_matrix", "expectation_value"):
+                if label in raw.data():
+                    np.testing.assert_allclose(
+                        evaluated.data()[label], raw.data()[label], atol=1e-12
+                    )
+            self.assertAlmostEqual(
+                evaluated.data()["expectation_value"], 1 if engine == "statevector" else 0.75
+            )
+
     def test_density_engine_requires_no_aer(self):
         for module in ("qiskit_aer", "qiskit_aer_york_runtime"):
             self.assertIsNone(importlib.util.find_spec(module))
@@ -190,7 +216,13 @@ class ControlFlowTests(unittest.TestCase):
             q.x(1)
             q.break_loop()
         q.measure([0, 1], [0, 1])
-        self.assertEqual(Simulator().run(q, shots=4).result().get_counts(), {"11": 4})
+        for engine in ("statevector", "density_matrix"):
+            sim = Simulator(engine)
+            with self.subTest(engine=engine):
+                self.assertEqual(sim.run(q, shots=4).result().get_counts(), {"11": 4})
+                compiled = transpile(q, sim.backend, optimization_level=1, seed_transpiler=5)
+                self.assertEqual(sim.run(compiled, shots=4).result().get_counts(), {"11": 4})
+                self.assertTrue({"break_loop", "continue_loop"} <= set(sim.backend.operation_names))
 
     def test_infinite_loop_guard(self):
         q = QuantumCircuit(1, 1)

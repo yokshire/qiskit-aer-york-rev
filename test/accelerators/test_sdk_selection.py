@@ -5,7 +5,7 @@ import sys
 import unittest
 from contextlib import nullcontext
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -14,6 +14,20 @@ from qiskit_aer_york_opencl import OpenCLProvider
 
 
 class SDKSelectionTests(unittest.TestCase):
+    def test_opencl_cache_is_scoped_to_device_precision_and_provider(self):
+        cl = Mock()
+        first = SimpleNamespace(int_ptr=1)
+        second = SimpleNamespace(int_ptr=2)
+        with patch.dict(sys.modules, {"pyopencl": cl}):
+            provider = OpenCLProvider()
+            result = provider._program(first, "single")
+            self.assertIs(provider._program(first, "single"), result)
+            provider._program(first, "double")
+            provider._program(second, "single")
+            OpenCLProvider()._program(first, "single")
+        self.assertEqual(cl.Program.call_count, 4)
+        self.assertEqual(cl.Program.return_value.build.call_count, 4)
+
     def test_cuda_and_hip_builds_are_not_interchangeable(self):
         for hip in (False, True):
             cupy = SimpleNamespace(cuda=SimpleNamespace(runtime=SimpleNamespace(is_hip=hip)))

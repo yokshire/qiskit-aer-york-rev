@@ -22,28 +22,35 @@ KERNEL void weights(GLOBAL const complex_t *state, GLOBAL real_t *tree,
 }
 
 KERNEL void pauli_terms(GLOBAL const complex_t *state, GLOBAL real_t *tree,
-                        index_t n, int mixed, index_t xs, index_t zs, int phase) {
+                        index_t n, int mixed, GLOBAL const index_t *masks,
+                        GLOBAL const real_t *coeffs, int terms, int append) {
     index_t i = INDEX;
     if (i >= n) return;
-    index_t j = i ^ xs;
-    // psi_i * conj(psi_j), or rho[i, j] in column-major layout.
-    complex_t a = state[mixed ? (i + n * j) : i];
-    real_t re = a.x, im = a.y;
-    if (!mixed) {
-        complex_t b = state[j];
-        re = a.x * b.x + a.y * b.y;
-        im = a.y * b.x - a.x * b.y;
+    real_t sum = append ? tree[n + i] : 0;
+    for (int k = 0; k < terms; k++) {
+        index_t xs = masks[3 * k], zs = masks[3 * k + 1];
+        int phase = (int)masks[3 * k + 2];
+        index_t j = i ^ xs;
+        // psi_i * conj(psi_j), or rho[i, j] in column-major layout.
+        complex_t a = state[mixed ? (i + n * j) : i];
+        real_t re = a.x, im = a.y;
+        if (!mixed) {
+            complex_t b = state[j];
+            re = a.x * b.x + a.y * b.y;
+            im = a.y * b.x - a.x * b.y;
+        }
+        index_t parity = i & zs;
+        parity ^= parity >> 32;
+        parity ^= parity >> 16;
+        parity ^= parity >> 8;
+        parity ^= parity >> 4;
+        parity ^= parity >> 2;
+        parity ^= parity >> 1;
+        // i^phase from the Ys, times (-1)^parity from the Z mask.
+        real_t term = (phase & 1) ? -im : re;
+        sum += coeffs[k] * ((((phase >> 1) ^ parity) & 1) ? -term : term);
     }
-    index_t parity = i & zs;
-    parity ^= parity >> 32;
-    parity ^= parity >> 16;
-    parity ^= parity >> 8;
-    parity ^= parity >> 4;
-    parity ^= parity >> 2;
-    parity ^= parity >> 1;
-    // i^phase from the Ys, times (-1)^parity from the Z mask.
-    real_t term = (phase & 1) ? -im : re;
-    tree[n + i] = (((phase >> 1) ^ parity) & 1) ? -term : term;
+    tree[n + i] = sum;
 }
 
 KERNEL void reduce_level(GLOBAL real_t *tree, index_t first) {
@@ -114,18 +121,27 @@ class DeviceReadout:
         )
         return self._total(n)
 
-    def expectation(self, n, mixed, xs, zs, phase):
-        self._launch(
-            "pauli_terms",
-            n,
-            self.current,
-            self.spare,
-            np.uint64(n),
-            np.int32(mixed),
-            np.uint64(xs),
-            np.uint64(zs),
-            np.int32(phase),
-        )
+    def expectation(self, n, mixed, terms):
+        # Fuse a weighted Pauli sum on the selected device. Cap input staging
+        # at 64 masks per launch and return only one scalar per observable.
+        if not terms:
+            return 0.0
+        for start in range(0, len(terms), 64):
+            masks, coeffs = zip(*terms[start : start + 64])
+            self._launch(
+                "pauli_terms",
+                n,
+                self.current,
+                self.spare,
+                np.uint64(n),
+                np.int32(mixed),
+                self._upload(np.asarray(masks, dtype=np.uint64)),
+                self._upload(np.asarray(coeffs, dtype=self.real_dtype)),
+                np.int32(len(masks)),
+                np.int32(start != 0),
+            )
+        self.metadata["observable_reductions"] = self.metadata.get("observable_reductions", 0) + 1
+        self.metadata["pauli_terms"] = self.metadata.get("pauli_terms", 0) + len(terms)
         return self._total(n)
 
     def sample_blocks(self, n, mixed, rng, shots, block_size, tolerance):

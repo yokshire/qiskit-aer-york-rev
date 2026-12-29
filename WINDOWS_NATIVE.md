@@ -30,10 +30,29 @@ print(backend.run(transpile(circuit, backend), shots=1024).result().get_counts()
 print(Toolkit().describe("statevector").capabilities)
 ```
 
-Use the SDK's BackendSamplerV2 and BackendEstimatorV2 on this backend. It
-supports ideal statevector evolution, up to four target qubits per gate and
-terminal measurement. Choose the full York CPU engine for noise, resets and
-dynamic circuits. It is **not** a Windows CUDA build of the C++ controller.
+Use the SDK's BackendSamplerV2 and BackendEstimatorV2 on this backend. The
+default install also supports mixed states, noise and classical feedback.
+For example, use the following after the imports above:
+
+```python
+from qiskit_aer_york_qiskit import save_density_matrix, save_expectation_value
+from qiskit_aer_york_qiskit.noise import NoiseModel, amplitude_damping_error
+
+noise = NoiseModel()
+noise.add_quantum_error(amplitude_damping_error(0.25), "x", [0])
+q = QuantumCircuit(2, 2)
+q.x(0)
+save_expectation_value(q, "Z", [0])
+q.measure(0, 0)
+with q.if_test((q.clbits[0], True)):
+    q.x(1)
+q.measure(1, 1)
+result = Simulator("density_matrix").run(q, noise_model=noise, shots=1024, seed_simulator=91).result()
+print(result.data()["expectation_value"], result.get_counts())  # -0.5 and only 00/11
+```
+
+Replace the simulator with `Simulator("cuda", method="density_matrix")` for
+NVIDIA. This is **not** a Windows CUDA build of the C++ controller.
 
 ## Choose a runtime
 
@@ -83,9 +102,25 @@ py -3.12 -I tools/york_windows.py install --venv artifacts/intel --features algo
 GPU presets run a single-precision Bell circuit and require GPU device metadata.
 OpenCL uses the first available GPU. Select an Intel GPU explicitly in your code
 with `Simulator("opencl", precision="single", engine_options={"vendor": "intel"})`.
-Use `Simulator("cuda")` for NVIDIA. Gate evolution runs on-device; sampling and
-observable evaluation run on the host. The installer does not install drivers.
+Use `Simulator("cuda")` for NVIDIA. Gate evolution, inverse-CDF sampling and
+Pauli sums run on-device. Seeded uniforms, readout errors, classical control
+and histogram formatting run on the host. The installer does not install drivers.
 See [hardware checks and limitations](accelerators/README.md).
+
+### Independent engine checks
+
+Run the packaged probe with the interpreter of your chosen environment:
+
+```powershell
+.\.venv-windows\Scripts\python.exe -I tools/york_research_smoke.py --output artifacts/cpu.json
+.\artifacts\nvidia\Scripts\python.exe -I tools/york_research_smoke.py --engine cuda --vendor nvidia --output artifacts/gpu.json
+.\artifacts\intel\Scripts\python.exe -I tools/york_research_smoke.py --engine opencl --vendor intel --precision single --output artifacts/igpu.json
+```
+
+For an environment with `--compat` and a GPU feature, pass `--legacy` on
+the corresponding GPU command. The probe checks the reported device,
+numerics against Qiskit, nonconsecutive qubits, mixed-state sampling, 129
+Pauli terms, dynamic feedback and reproducibility across 65,536-shot chunks.
 
 | Option | Package and tested use | Scope |
 |---|---|---|

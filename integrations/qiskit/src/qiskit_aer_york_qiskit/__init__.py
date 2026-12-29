@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 
 from qiskit.circuit import (
+    BreakLoopOp,
+    ContinueLoopOp,
     ForLoopOp,
     IfElseOp,
     Instruction,
@@ -73,8 +75,14 @@ class StatevectorBackend(BackendV2):
             (WhileLoopOp, "while_loop"),
             (ForLoopOp, "for_loop"),
             (SwitchCaseOp, "switch_case"),
+            (BreakLoopOp, "break_loop"),
+            (ContinueLoopOp, "continue_loop"),
         ):
             self._target.add_instruction(op, name=name)
+        # These directives have variable arity. The planner validates their
+        # width and parameters after transpilation, before allocating a state.
+        for name in ("save_statevector", "save_density_matrix", "save_expval", "kraus", "superop"):
+            self._target.add_instruction(Instruction, name=name)
         self.set_options(**options)
 
     @classmethod

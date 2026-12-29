@@ -169,6 +169,10 @@ class _State(DeviceReadout):
             self.current.fill(0)
             self.current[0] = 1
 
+    def _upload(self, host):
+        with self.device:
+            return self.cp.asarray(host)
+
     def _launch(self, name, size, *args):
         with self.device:
             self._kernels[name](((size + 127) // 128,), (128,), args)

@@ -3,6 +3,7 @@
 
 import numpy as np
 from collections import OrderedDict
+from threading import Lock
 
 from qiskit_aer_york_qiskit.readout import DeviceReadout, kernel_source
 
@@ -57,6 +58,23 @@ class OpenCLProvider:
         import pyopencl
 
         self.cl = pyopencl
+        self._programs = {}
+        self._compile_lock = Lock()
+
+    def _program(self, device, precision):
+        """Share only immutable compiled code. Each live state owns its queue and kernels."""
+        key = (device.int_ptr, precision)
+        with self._compile_lock:
+            if key not in self._programs:
+                context = self.cl.Context([device])
+                double = precision == "double"
+                source = KERNEL.format(
+                    extension="#pragma OPENCL EXTENSION cl_khr_fp64 : enable" if double else "",
+                    real="double" if double else "float",
+                )
+                program = self.cl.Program(context, source + kernel_source("opencl")).build()
+                self._programs[key] = (context, program)
+            return self._programs[key]
 
     def _devices(self):
         devices = []
@@ -101,7 +119,7 @@ class OpenCLProvider:
             if not devices:
                 raise RuntimeError("Selected GPU lacks FP64; explicitly choose precision='single'")
         device_id, device = devices[0]
-        return _State(self.cl, device, self._info(device_id, device), num_qubits, precision)
+        return _State(self, device, self._info(device_id, device), num_qubits, precision)
 
 
 class OpenCLEngine:
@@ -116,8 +134,8 @@ class OpenCLEngine:
 
 
 class _State(DeviceReadout):
-    def __init__(self, cl, device, metadata, num_qubits, precision):
-        self.cl = cl
+    def __init__(self, provider, device, metadata, num_qubits, precision):
+        self.cl = cl = provider.cl
         self.metadata = metadata
         self.dtype = np.complex128 if precision == "double" else np.complex64
         self.real_dtype = np.float64 if precision == "double" else np.float32
@@ -128,13 +146,8 @@ class _State(DeviceReadout):
         if size_bytes > device.max_mem_alloc_size or 2 * size_bytes + 4112 > device.global_mem_size:
             raise MemoryError("Statevector exceeds selected GPU memory limits")
         self._cache_limit = min(32, max(1, (device.global_mem_size - 2 * size_bytes) // 4112))
-        self.context = cl.Context([device])
+        self.context, program = provider._program(device, precision)
         self.queue = cl.CommandQueue(self.context)
-        extension = "#pragma OPENCL EXTENSION cl_khr_fp64 : enable" if precision == "double" else ""
-        source = KERNEL.format(
-            extension=extension, real="double" if precision == "double" else "float"
-        )
-        program = cl.Program(self.context, source + kernel_source("opencl")).build()
         self.kernel = cl.Kernel(program, "apply_matrix")
         self._kernels = {
             name: cl.Kernel(program, name)
@@ -150,6 +163,10 @@ class _State(DeviceReadout):
         self.cl.enqueue_fill_buffer(
             self.queue, self.current, self.dtype(1), 0, np.dtype(self.dtype).itemsize
         )
+
+    def _upload(self, host):
+        flags = self.cl.mem_flags
+        return self.cl.Buffer(self.context, flags.READ_ONLY | flags.COPY_HOST_PTR, hostbuf=host)
 
     def _launch(self, name, size, *args):
         self._kernels[name](self.queue, (size,), None, *args)

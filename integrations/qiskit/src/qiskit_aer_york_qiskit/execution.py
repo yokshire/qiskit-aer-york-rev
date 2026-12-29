@@ -69,9 +69,10 @@ class Runner:
     def expectation(self, terms, wires):
         if self.device_readout:
             self.observable_device = "GPU"
-            return sum(
-                coeff * self.state.expectation(self.size, self.mixed, *_pauli_masks(pauli, wires))
-                for pauli, coeff in terms
+            return self.state.expectation(
+                self.size,
+                self.mixed,
+                [(_pauli_masks(pauli, wires), coeff) for pauli, coeff in terms],
             )
         self.observable_device = "CPU"
         state = DensityMatrix(self.matrix()) if self.mixed else Statevector(self.snapshot())
