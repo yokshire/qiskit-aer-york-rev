@@ -10,6 +10,7 @@ import uuid
 
 import numpy as np
 from qiskit import QuantumCircuit
+from qiskit.circuit import ControlFlowOp, ForLoopOp, ParameterExpression
 from qiskit.result import Result
 
 from qiskit_aer_york import SimulationError
@@ -120,18 +121,42 @@ def submit_job(
     return job
 
 
+def _external_parameters(circuit):
+    """Early Qiskit 2.x includes loop indices in QuantumCircuit.parameters."""
+    parameters = set(circuit.parameters)
+    if not parameters or not any(
+        isinstance(instruction.operation, ControlFlowOp) for instruction in circuit.data
+    ):
+        return parameters
+    required = set(getattr(circuit.global_phase, "parameters", ()))
+    for instruction in circuit.data:
+        operation = instruction.operation
+        if isinstance(operation, ControlFlowOp):
+            for body in operation.blocks:
+                local = _external_parameters(body)
+                if isinstance(operation, ForLoopOp):
+                    local.discard(operation.params[1])
+                required.update(local)
+        else:
+            for value in operation.params:
+                if isinstance(value, ParameterExpression):
+                    required.update(value.parameters)
+    return required
+
+
 def _bind_circuits(circuits, binds):
     if binds is None:
         binds = [{} for _ in circuits]
     if len(binds) != len(circuits):
         raise SimulationError("parameter_binds must contain one dictionary per circuit")
     for circuit, table in zip(circuits, binds):
+        required = _external_parameters(circuit)
         if not table:
-            if circuit.parameters:
+            if required:
                 raise SimulationError("Circuit contains unbound parameters")
             yield circuit
             continue
-        if set(table) != set(circuit.parameters):
+        if set(table) != required:
             raise SimulationError("parameter_binds must bind every circuit parameter exactly once")
         lengths = {len(values) for values in table.values()}
         if len(lengths) != 1 or next(iter(lengths)) < 1:

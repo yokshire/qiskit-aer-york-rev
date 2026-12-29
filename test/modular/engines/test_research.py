@@ -124,6 +124,35 @@ class MixedStateTests(unittest.TestCase):
 
 
 class ControlFlowTests(unittest.TestCase):
+    def test_external_parameter_inside_nested_loop(self):
+        theta = Parameter("theta")
+        q = QuantumCircuit(1, 1)
+        with q.if_test((q.clbits[0], False)):
+            with q.for_loop([0, 1]) as index:
+                q.rx(index * theta, 0)
+        q.measure(0, 0)
+        sim = Simulator()
+        for circuit in (q, transpile(q, sim.backend, optimization_level=1, seed_transpiler=2)):
+            with self.assertRaisesRegex(SimulationError, "unbound"):
+                sim.run(circuit).result()
+            actual = sim.run(circuit, shots=8, parameter_binds=[{theta: [0, np.pi]}]).result()
+            self.assertEqual(actual.get_counts(), [{"0": 8}, {"1": 8}])
+
+    def test_imaginary_amplitude_sampling_and_reset(self):
+        for precision in ("single", "double"):
+            q = QuantumCircuit(2, 2)
+            q.x(0)
+            q.s(0)
+            q.measure(0, 0)
+            sim = Simulator(precision=precision)
+            self.assertEqual(sim.run(q, shots=12).result().get_counts(), {"01": 12})
+            with q.if_test((q.clbits[0], True)):
+                q.x(1)
+            q.reset(0)
+            q.measure(0, 0)
+            q.measure(1, 1)
+            self.assertEqual(sim.run(q, shots=12).result().get_counts(), {"10": 12})
+
     def test_measured_feedback_preserves_shot_order_and_reset(self):
         q = QuantumCircuit(3, 3)
         q.h(0)

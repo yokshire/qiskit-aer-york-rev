@@ -87,6 +87,8 @@ class Runner:
                 raise SimulationError("Negative probability on density matrix diagonal")
             np.maximum(probs, 0, out=probs)
         else:
+            # The ufunc's complex128 -> float64 loop retains imaginary amplitudes
+            # and widens complex64 input without a full complex128 state copy.
             probs = np.abs(self.snapshot(), dtype=np.float64)
             np.square(probs, out=probs)
         return probs
