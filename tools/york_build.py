@@ -5,6 +5,7 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import venv
 
@@ -14,11 +15,11 @@ def environment_python(directory):
     return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def build_environment(source, use_conan=False):
+def build_environment(source, use_conan=False, split=False):
     """Select the general-purpose CPU build even in a CUDA-configured shell."""
     environment = os.environ.copy()
     environment.update(
-        QISKIT_AER_PACKAGE_NAME="qiskit-aer-york-rev",
+        QISKIT_AER_PACKAGE_NAME="qiskit-aer-york-runtime" if split else "qiskit-aer-york-rev",
         QISKIT_ADD_CUDA_REQUIREMENTS="false",
         AER_THRUST_BACKEND="",
     )
@@ -32,6 +33,7 @@ def build_environment(source, use_conan=False):
         + " "
         + environment.get("SKBUILD_CONFIGURE_OPTIONS", "")
         + f" -DDISABLE_CONAN={'OFF' if use_conan else 'ON'}"
+        + f" -DYORK_RUNTIME_NAMESPACE={'ON' if split else 'OFF'}"
         + " -DAER_THRUST_BACKEND:STRING= -DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
     ).strip()
     environment.setdefault("CMAKE_BUILD_PARALLEL_LEVEL", "2")
@@ -51,7 +53,7 @@ def run(python, *arguments, source, environment, stdout=None):
     )
 
 
-def build(qiskit_version, runtime_version, label, use_conan=False):
+def build(qiskit_version, runtime_version, label, use_conan=False, split=False):
     """Keep legacy build-only dependencies out of the Runtime environment."""
     source = Path(__file__).resolve().parents[1]
     wheels = source / "artifacts" / "wheels"
@@ -69,7 +71,7 @@ def build(qiskit_version, runtime_version, label, use_conan=False):
         venv.EnvBuilder(with_pip=True).create(source / name)
     build_python = environment_python(source / ".venv-york-build")
     runtime_python = environment_python(source / ".venv-york")
-    environment = build_environment(source, use_conan)
+    environment = build_environment(source, use_conan, split)
     run(
         build_python,
         "-m",
@@ -111,6 +113,7 @@ def build(qiskit_version, runtime_version, label, use_conan=False):
             "tools/york_ci.py",
             "check-wheel",
             wheel,
+            *(["--split"] if split else []),
             source=source,
             environment=environment,
             stdout=stream,
@@ -141,6 +144,57 @@ def build(qiskit_version, runtime_version, label, use_conan=False):
         source=source,
         environment=runtime_environment,
     )
+    if split:
+        # Prove that the C++ extension works without any qiskit_aer owner.
+        run(
+            runtime_python,
+            "-I",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            source / "test/york_runtime",
+            "-v",
+            source=source,
+            environment=runtime_environment,
+        )
+        run(
+            build_python,
+            "-m",
+            "build",
+            "--wheel",
+            "--no-isolation",
+            "--outdir",
+            wheels,
+            source / "compat",
+            source=source,
+            environment=environment,
+        )
+        (facade,) = wheels.glob("qiskit_aer_york_compat-*.whl")
+        run(
+            runtime_python,
+            "-I",
+            "-m",
+            "pip",
+            "install",
+            "--no-index",
+            facade,
+            source=source,
+            environment=runtime_environment,
+        )
+        for suite in ("test/york_compat", "test/terra/expression"):
+            run(
+                runtime_python,
+                "-I",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                source / suite,
+                "-v",
+                source=source,
+                environment=runtime_environment,
+            )
     run(runtime_python, "-m", "pip", "check", source=source, environment=runtime_environment)
     with (source / "artifacts/installed-versions.txt").open("w", encoding="utf-8") as stream:
         run(
@@ -172,6 +226,9 @@ def main():
     parser.add_argument("--runtime", required=True, help="Exact IBM Runtime version to verify")
     parser.add_argument("--label", default="cpu", help="Evidence label (a filename component)")
     parser.add_argument(
+        "--split-windows", action="store_true", help="Build the isolated runtime and legacy facade"
+    )
+    parser.add_argument(
         "--use-conan", action="store_true", help="Resolve C++ libraries with Conan 1.x"
     )
     args = parser.parse_args()
@@ -180,7 +237,9 @@ def main():
         for character in args.label
     ):
         parser.error("--label must contain only letters, digits, dots, underscores, or hyphens")
-    build(args.qiskit, args.runtime, args.label, args.use_conan)
+    if args.split_windows and sys.platform != "win32":
+        parser.error("--split-windows needs a Windows build environment")
+    build(args.qiskit, args.runtime, args.label, args.use_conan, args.split_windows)
 
 
 if __name__ == "__main__":

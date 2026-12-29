@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qiskit-aer-york-pyscf"
-version = "0.1.0"
+version = "0.3.0"
 description = "Optional isolated PySCF worker with native Windows x64, Linux and macOS execution"
 requires-python = ">=3.10"
-dependencies = ["qiskit-aer-york-core>=0.1,<0.2"]
+dependencies = ["qiskit-aer-york-core>=0.3,<0.4"]
 license = "Apache-2.0"
 license-files = ["LICENSE.txt"]
 
 [project.optional-dependencies]
-data = ["qiskit-aer-york-data>=0.1,<0.2"]
+data = ["qiskit-aer-york-data>=0.3,<0.4"]
 # Only opt in on platforms with native PySCF packages. Use binary-only installs.
 native = [
   "pyscf>=2.8,<3; platform_system == 'Linux' or platform_system == 'Darwin'",
@@ -24,3 +24,6 @@ pyscf = "qiskit_aer_york_pyscf:PySCFDriver"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+qiskit_aer_york_pyscf = ["york-plugin.json"]

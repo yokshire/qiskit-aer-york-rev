@@ -2,6 +2,7 @@
 """Qiskit integration, imported only after the user selects a Qiskit plugin."""
 
 from concurrent.futures import ThreadPoolExecutor
+from importlib.metadata import version
 
 from qiskit.circuit import Instruction, Measure, Parameter
 from qiskit.circuit.library import CXGate, UGate
@@ -47,7 +48,7 @@ class StatevectorBackend(BackendV2):
     """Ideal statevector BackendV2; the injected provider performs gate evolution."""
 
     def __init__(self, provider, *, engine, device, **options):
-        super().__init__(name=f"york_{engine}", backend_version="0.1.0")
+        super().__init__(name=f"york_{engine}", backend_version=version("qiskit-aer-york-qiskit"))
         self.state_provider = provider
         self.engine = engine
         self.expected_device = device

@@ -1,0 +1,6 @@
+{
+  "api_version": 1,
+  "engine": {
+    "native-aer": ["cpu", "statevector", "density-matrix", "noise", "dynamic-circuits"]
+  }
+}

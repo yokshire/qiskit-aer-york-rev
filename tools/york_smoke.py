@@ -43,6 +43,15 @@ def smoke(device, evidence):
         )
     evidence["aer_distribution"] = owners[0]
     expected_owner = "qiskit-aer-york-rev-gpu" if device == "GPU" else "qiskit-aer-york-rev"
+    if device == "CPU" and owners == ["qiskit-aer-york-compat"]:
+        import qiskit_aer_york_runtime as runtime
+
+        if runtime.AerSimulator is not AerSimulator:
+            raise AssertionError("Legacy Aer import does not resolve to the York runtime")
+        expected_owner = "qiskit-aer-york-compat"
+        evidence["versions"]["qiskit-aer-york-runtime"] = importlib.metadata.version(
+            "qiskit-aer-york-runtime"
+        )
     if owners[0].lower().replace("_", "-") != expected_owner:
         raise AssertionError(
             f"Expected installed York distribution {expected_owner}, found {owners}"

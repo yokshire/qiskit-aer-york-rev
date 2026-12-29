@@ -40,8 +40,9 @@ from qiskit.primitives.containers.sampler_pub import SamplerPub
 from qiskit.primitives.primitive_job import PrimitiveJob
 from qiskit.result import Result
 
-from qiskit_aer import AerSimulator
-from qiskit_aer.aererror import AerError
+# York: resolve native imports within the installed runtime.
+from .. import AerSimulator
+from ..aererror import AerError
 
 
 @dataclass

@@ -2,7 +2,10 @@
 """Create a private Windows x64 environment or verify its installed backends."""
 
 import argparse
+from email.parser import BytesParser
+import hashlib
 import importlib.metadata as md
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -10,44 +13,166 @@ import platform
 import subprocess
 import sys
 import venv
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+YORK_VERSION = "0.3.0"
+NATIVE_VERSION = "0.17.2.post2.dev2"
+PREFIX = "qiskit-aer-york-"
+PROJECTS = {
+    "core": "core",
+    "qiskit": "integrations/qiskit",
+    "statevector": "engines/statevector",
+    "native": "engines/native",
+    "data": "data",
+    "nature": "integrations/nature",
+    "pyscf": "drivers/pyscf",
+    "cupy": "accelerators/cupy",
+    "opencl": "accelerators/opencl",
+    "compat": "compat",
+}
 FEATURES = {
     "algorithms": ["qiskit-algorithms==0.4.0"],
     "ml": ["qiskit-machine-learning==0.9.1"],
-    "chemistry": [
-        "./data",
-        "./integrations/nature",
-        "./drivers/pyscf[native]",
-        "qiskit-nature==0.8.0",
-        "pyscf==2.15.1",
-    ],
+    "chemistry": ["qiskit-nature==0.8.0", "pyscf==2.15.1"],
     "sqd": ["qiskit-sqd==1.0.0", "pyscf==2.15.1"],
     "optimization": ["qiskit-optimization==0.7.0"],
     "finance": ["qiskit-finance==0.4.1", "qiskit-optimization==0.7.0"],
     "runtime": ["qiskit-ibm-runtime==0.53.0"],
+    "cuda12": ["cupy-cuda12x[ctk]==14.3.0"],
+    "opencl": ["pyopencl==2026.1.5"],
 }
+OPTIONAL = {"chemistry": ("data", "nature", "pyscf"), "cuda12": ("cupy",), "opencl": ("opencl",)}
 DEFAULT = ["algorithms"]
-AER_PACKAGES = {"qiskit-aer", "qiskit-aer-york-rev", "qiskit-aer-gpu", "qiskit-aer-york-rev-gpu"}
+LEGACY = PREFIX + "rev"
+RUNTIME = PREFIX + "runtime"
+COMPAT = PREFIX + "compat"
+AER_PACKAGES = {
+    "qiskit-aer",
+    "qiskit-aer-gpu",
+    "qiskit-aer-gpu-cu11",
+    LEGACY,
+    LEGACY + "-gpu",
+    RUNTIME,
+    COMPAT,
+}
+MODULE_PACKAGES = {PREFIX + key for key in PROJECTS}
+
+
+def wheel_record(path, package, version):
+    """Verify local identity and namespace. A checksum is not a publisher signature."""
+    stem = package.replace("-", "_") + "-" + version
+    native = package in (RUNTIME, LEGACY)
+    tag = "cp312-cp312-win_amd64" if native else "py3-none-any"
+    if not path.is_file() or path.name != f"{stem}-{tag}.whl":
+        raise ValueError(f"Expected a local {stem}-{tag}.whl")
+    namespace = "qiskit_aer" if package in (COMPAT, LEGACY) else package.replace("-", "_")
+    if package == PREFIX + "core":
+        namespace = "qiskit_aer_york"
+    with zipfile.ZipFile(path) as wheel:
+        names = wheel.namelist()
+        metadata = [n for n in names if n.endswith(".dist-info/METADATA")]
+        if metadata != [stem + ".dist-info/METADATA"]:
+            raise ValueError(f"Wrong wheel metadata for {package}")
+        info = BytesParser().parsebytes(wheel.read(metadata[0]))
+        if info["Name"] != package or info["Version"] != version:
+            raise ValueError(f"Unexpected distribution in {path.name}")
+        if f"{namespace}/__init__.py" not in names or any(
+            not n.startswith((namespace + "/", stem + ".dist-info/")) for n in names
+        ):
+            raise ValueError(f"Unexpected namespace in {path.name}")
+        if native and not any(
+            n.startswith(namespace + "/backends/controller_wrappers.") and n.endswith(".pyd")
+            for n in names
+        ):
+            raise ValueError("Missing Windows native controller")
+    return {
+        "filename": path.name,
+        "version": version,
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+
+
+def wheel_set(directory):
+    """A complete, single-version set; never select the first of multiple candidates."""
+    records = {}
+    for key in (*PROJECTS, "runtime"):
+        name = PREFIX + key
+        candidates = list(directory.glob(name.replace("-", "_") + "-*.whl"))
+        if len(candidates) != 1:
+            raise ValueError(f"Expected exactly one {name} wheel in {directory}")
+        records[name] = wheel_record(
+            candidates[0], name, NATIVE_VERSION if key == "runtime" else YORK_VERSION
+        )
+    if len(list(directory.glob("*.whl"))) != len(records):
+        raise ValueError("Unexpected wheel in York bundle")
+    return {"schema": 1, "york": YORK_VERSION, "platform": "cp312-win_amd64", "wheels": records}
+
+
+def manifest(directory):
+    data = wheel_set(directory)
+    with (directory / "york-manifest.json").open("x", encoding="utf-8") as output:
+        json.dump(data, output, indent=2, sort_keys=True)
+        output.write("\n")
+
+
+def plan(args):
+    """Resolve every local component before creating a venv or running pip."""
+    directory = args.wheel_dir
+    if directory is None and (ROOT / "wheels/york-manifest.json").is_file():
+        directory = ROOT / "wheels"
+    if directory and args.york_wheel:
+        raise ValueError("Do not mix --york-wheel and a wheel bundle")
+    packages = ["qiskit==2.6.3"]
+    components = ["core", "qiskit", "statevector"]
+    backend = "light"
+    if args.upstream:
+        backend = "upstream"
+        packages.append("qiskit-aer==0.18.4")
+    elif args.native or args.compat or args.york_wheel:
+        components.append("native")
+        backend = "york" if args.compat else "native"
+        if args.york_wheel:
+            wheel = args.york_wheel.resolve()
+            if wheel.name.startswith("qiskit_aer_york_rev-"):
+                if args.compat or args.native:
+                    raise ValueError("A standalone York wheel already owns qiskit_aer")
+                backend = "york"
+                version = wheel.name.split("-")[1]
+                if version not in {"0.17.2.post2.dev0", NATIVE_VERSION}:
+                    raise ValueError("Unsupported standalone York CPU version")
+                wheel_record(wheel, LEGACY, version)
+            else:
+                wheel_record(wheel, RUNTIME, NATIVE_VERSION)
+            packages.append(str(wheel))
+        elif directory:
+            components.append("runtime")
+        else:
+            raise ValueError("Native mode needs --york-wheel or a complete --wheel-dir")
+        if args.compat:
+            components.append("compat")
+    if "runtime" in args.features and backend not in ("york", "upstream"):
+        raise ValueError("IBM Runtime local mode needs --compat with a York wheel or --upstream")
+    for feature in args.features:
+        packages.extend(FEATURES[feature])
+        components.extend(OPTIONAL.get(feature, ()))
+    if directory:
+        recorded = json.loads((directory / "york-manifest.json").read_text(encoding="utf-8"))
+        if recorded != wheel_set(directory):
+            raise ValueError("York wheel manifest or SHA-256 mismatch")
+        for key in components:
+            filename = recorded["wheels"][PREFIX + key]["filename"]
+            packages.append(str((directory / filename).resolve()))
+    else:
+        packages.extend("./" + PROJECTS[key] for key in components)
+    return backend, list(dict.fromkeys(packages))
 
 
 def install(args):
     destination = args.venv.resolve()
     if destination.exists():
         raise SystemExit(f"Choose a new --venv path, already exists: {destination}")
-    if args.york_wheel and (
-        not args.york_wheel.is_file()
-        or not args.york_wheel.name.startswith("qiskit_aer_york_rev-")
-        or not args.york_wheel.name.endswith("-win_amd64.whl")
-    ):
-        raise SystemExit("Expected a local Windows x64 York CPU wheel")
-    packages = ["./core", "./integrations/qiskit", "./engines/statevector", "qiskit==2.6.3"]
-    if args.york_wheel:
-        packages += [str(args.york_wheel.resolve()), "./engines/native"]
-    elif not args.light:
-        packages.append("qiskit-aer==0.18.4")
-    for feature in args.features:
-        packages.extend(FEATURES[feature])
+    backend, packages = plan(args)
     flags = ["--only-binary=:all:"]
     if {"optimization", "finance"}.intersection(args.features):
         # These pure-Python dependencies have source distributions on PyPI.
@@ -55,12 +180,11 @@ def install(args):
     venv.EnvBuilder(with_pip=True).create(destination)
     python = destination / "Scripts/python.exe"
     subprocess.run(
-        [python, "-I", "-m", "pip", "install", "--no-compile", *flags, *dict.fromkeys(packages)],
+        [python, "-I", "-m", "pip", "install", "--no-compile", *flags, *packages],
         cwd=ROOT,
         check=True,
     )
     subprocess.run([python, "-I", "-m", "pip", "check"], cwd=ROOT, check=True)
-    backend = "york" if args.york_wheel else ("light" if args.light else "upstream")
     subprocess.run(
         [
             python,
@@ -168,17 +292,56 @@ def check_backend(backend, features, *, aer=False):
     return checks
 
 
+def check_layout(mode, versions):
+    """Fail closed on mixed owners, source shadowing and incompatible plugin trains."""
+    installed = AER_PACKAGES.intersection(versions)
+    allowed = {
+        "light": [set()],
+        "native": [{RUNTIME}],
+        "york": [{RUNTIME, COMPAT}, {LEGACY}],
+        "upstream": [{"qiskit-aer"}],
+    }
+    if installed not in allowed[mode]:
+        raise RuntimeError(f"Unexpected Aer packages for {mode}: {sorted(installed)}")
+    modules = md.packages_distributions()
+    for namespace, candidates in (
+        ("qiskit_aer", {LEGACY, COMPAT, "qiskit-aer"}),
+        ("qiskit_aer_york_runtime", {RUNTIME}),
+    ):
+        expected = sorted(installed & candidates)
+        owners = sorted(n.lower().replace("_", "-") for n in modules.get(namespace, []))
+        spec = importlib.util.find_spec(namespace)
+        if owners != expected or bool(spec) != bool(expected):
+            raise RuntimeError(f"{namespace} owners {owners}, expected {expected}")
+        if spec and (
+            not spec.origin
+            or Path(spec.origin).resolve()
+            != Path(md.distribution(expected[0]).locate_file(f"{namespace}/__init__.py")).resolve()
+        ):
+            raise RuntimeError(f"Source or unrelated package shadows {namespace}")
+    for name, version in versions.items():
+        if name in MODULE_PACKAGES and version != YORK_VERSION:
+            raise RuntimeError(f"Unexpected York version for {name}: {version}")
+    if RUNTIME in installed and versions[RUNTIME] != NATIVE_VERSION:
+        raise RuntimeError(f"Unexpected native runtime version: {versions[RUNTIME]}")
+    return sorted(installed)
+
+
 def check(args):
     import numpy as np
     from qiskit_aer_york import Simulator, Toolkit
 
     versions = {d.metadata["Name"].lower().replace("_", "-"): d.version for d in md.distributions()}
-    expected = {"light": set(), "upstream": {"qiskit-aer"}, "york": {"qiskit-aer-york-rev"}}[
-        args.aer
-    ]
-    if AER_PACKAGES.intersection(versions) != expected:
-        raise RuntimeError(f"Unexpected Aer packages: {AER_PACKAGES.intersection(versions)}")
+    installed = check_layout(args.aer, versions)
+    toolkit = Toolkit()
+    inventory = [item for group in toolkit.inventory().values() for item in group]
+    for item in inventory:
+        if item.distribution and item.distribution.startswith(PREFIX) and not item.compatible:
+            raise RuntimeError(f"Missing or incompatible York plugin declaration: {item}")
     report = {
+        "aer_mode": args.aer,
+        "aer_packages": installed,
+        "plugins": [vars(item) for item in inventory],
         "python": platform.python_version(),
         "system": platform.system(),
         "machine": platform.machine(),
@@ -186,23 +349,54 @@ def check(args):
         "versions": {
             k: v
             for k, v in versions.items()
-            if k.startswith("qiskit") or k in ("numpy", "scipy", "jax", "pyscf")
+            if k.startswith("qiskit")
+            or k in ("numpy", "scipy", "jax", "pyscf", "cupy-cuda12x", "pyopencl")
         },
         "source_commit": os.getenv("GITHUB_SHA"),
         "checks": {},
     }
     checks = report["checks"]
     checks["york_statevector"] = check_backend(Simulator().backend, args.features)
-    if args.aer != "light":
+    for feature, engine in (("cuda12", "cuda"), ("opencl", "opencl")):
+        if feature in args.features:
+            from qiskit import QuantumCircuit
+
+            circuit = QuantumCircuit(2)
+            circuit.h(0)
+            circuit.cx(0, 1)
+            circuit.measure_all()
+            result = (
+                Simulator(engine, precision="single")
+                .run(circuit, shots=128, seed_simulator=91)
+                .result()
+            )
+            device = result.results[0].metadata
+            counts = result.get_counts()
+            if (
+                device.get("device") != "GPU"
+                or device.get("gate_count") != 2
+                or set(counts) != {"00", "11"}
+                or sum(counts.values()) != 128
+            ):
+                raise RuntimeError(f"{engine} GPU check failed: {device}, {counts}")
+            checks[engine] = {"bell": counts, "metadata": device}
+    if args.aer in ("native", "york"):
+        backend = Simulator("native-aer").backend
+        if args.aer == "york":
+            from qiskit_aer import AerSimulator
+
+            if type(backend) is not AerSimulator:
+                raise RuntimeError("Compatibility import is not the selected York backend")
+        checks["york_aer"] = check_backend(backend, args.features, aer=True)
+    elif args.aer == "upstream":
         from qiskit_aer import AerSimulator
 
-        checks[args.aer + "_aer"] = check_backend(AerSimulator(), args.features, aer=True)
+        checks["upstream_aer"] = check_backend(AerSimulator(), args.features, aer=True)
     if "chemistry" in args.features:
         from qiskit_nature.second_q.drivers import PySCFDriver
 
         options = {"atom": "H 0 0 0; H 0 0 0.735", "basis": "sto3g"}
         native = PySCFDriver(**options).run()
-        toolkit = Toolkit()
         york = toolkit.molecule("pyscf", **options)
         mapper = toolkit.integration("nature")
         if not mapper.qubit_operator(native).equiv(mapper.qubit_operator(york)):
@@ -245,18 +439,26 @@ def main():
     setup = commands.add_parser("install")
     setup.add_argument("--venv", type=Path, default=ROOT / ".venv-windows")
     mode = setup.add_mutually_exclusive_group()
-    mode.add_argument("--light", action="store_true")
-    mode.add_argument("--york-wheel", type=Path)
+    mode.add_argument("--light", action="store_true", help="York statevector only (default)")
+    mode.add_argument("--upstream", action="store_true", help="Explicit official Aer comparison")
+    mode.add_argument("--native", action="store_true", help="Isolated York C++ engine")
+    mode.add_argument("--compat", action="store_true", help="Also provide old qiskit_aer imports")
+    setup.add_argument("--york-wheel", type=Path, help="Local Windows York CPU wheel")
+    setup.add_argument(
+        "--wheel-dir", type=Path, help="Verified York wheel bundle instead of sources"
+    )
+    bundle = commands.add_parser("manifest", help="Record an already trusted wheel set")
+    bundle.add_argument("--wheel-dir", type=Path, required=True)
     verify = commands.add_parser("check")
-    verify.add_argument("--aer", choices=("upstream", "york", "light"), required=True)
+    verify.add_argument("--aer", choices=("upstream", "york", "native", "light"), default="light")
     for command in (setup, verify):
         command.add_argument("--features", nargs="+", choices=tuple(FEATURES), default=DEFAULT)
         command.add_argument("--output", type=Path, default=ROOT / "artifacts/windows-native.json")
     args = parser.parse_args()
-    if "runtime" in args.features and (
-        getattr(args, "light", False) or getattr(args, "aer", None) == "light"
-    ):
-        parser.error("IBM Runtime local simulation requires Aer. Omit --light or remove runtime.")
+    if args.command == "install" and args.york_wheel and (args.light or args.upstream):
+        parser.error("--york-wheel cannot be combined with --light or --upstream")
+    if args.command == "check" and "runtime" in args.features and args.aer in ("light", "native"):
+        parser.error("IBM Runtime local mode requires the qiskit_aer compatibility import")
     if (
         sys.platform != "win32"
         or platform.machine().lower() not in ("amd64", "x86_64")
@@ -265,8 +467,13 @@ def main():
         or sys.version_info[:2] != (3, 12)
     ):
         parser.error("This verified preset requires Windows x64 CPython 3.12")
-    if args.command == "install":
-        install(args)
+    if args.command == "manifest":
+        manifest(args.wheel_dir)
+    elif args.command == "install":
+        try:
+            install(args)
+        except (ValueError, OSError, zipfile.BadZipFile) as exc:
+            parser.error(str(exc))
     else:
         check(args)
 

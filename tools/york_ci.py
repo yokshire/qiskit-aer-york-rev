@@ -25,6 +25,7 @@ LINUX_PACKAGES = (*PACKAGES, "qiskit-aer-gpu")
 # evidence that these previously separate York repairs work together.
 WINDOWS_REGRESSIONS = {
     "test_backend_executor_option": 3,
+    "test_classical_conditions": 4,
     "test_configuration_serialization": 1,
     "test_extended_stabilizer_phase": 3,
     "test_instruction_identity": 5,
@@ -95,7 +96,7 @@ def inventory(target="windows"):
     return result
 
 
-def check_wheel(wheel, gpu):
+def check_wheel(wheel, gpu, split=False):
     """Inspect this distribution, not a wheel downloaded from upstream PyPI."""
     with zipfile.ZipFile(wheel) as archive:
         metadata_files = [
@@ -104,8 +105,13 @@ def check_wheel(wheel, gpu):
         if len(metadata_files) != 1:
             raise ValueError("Expected exactly one distribution METADATA file")
         metadata = Parser().parsestr(archive.read(metadata_files[0]).decode("utf-8"))
-        source_version = archive.read("qiskit_aer/VERSION.txt").decode("utf-8").strip()
+        namespace = "qiskit_aer_york_runtime" if split else "qiskit_aer"
+        if split and (gpu or any(n.startswith("qiskit_aer/") for n in archive.namelist())):
+            raise ValueError("Expected a CPU-only York runtime without the legacy namespace")
+        source_version = archive.read(f"{namespace}/VERSION.txt").decode("utf-8").strip()
     expected_name = "qiskit-aer-york-rev-gpu" if gpu else "qiskit-aer-york-rev"
+    if split:
+        expected_name = "qiskit-aer-york-runtime"
     if canonicalize_name(metadata["Name"]) != expected_name:
         raise ValueError(f"Wrong distribution identity: {metadata['Name']}")
     if Version(metadata["Version"]) != Version(source_version):
@@ -155,7 +161,7 @@ def windows_regressions(output):
     import qiskit_aer
 
     owners = importlib.metadata.packages_distributions().get("qiskit_aer", [])
-    if [canonicalize_name(name) for name in owners] != ["qiskit-aer-york-rev"]:
+    if [canonicalize_name(name) for name in owners] != ["qiskit-aer-york-compat"]:
         raise RuntimeError(f"Expected the installed York CPU wheel alone, found {owners}")
     if not Path(qiskit_aer.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
         raise RuntimeError("York must be imported from the isolated environment")
@@ -183,6 +189,36 @@ def windows_regressions(output):
         raise RuntimeError(f"Windows regression coverage failed or incomplete: {evidence}")
 
 
+def windows_default_passed(result):
+    """No Aer import owner or C++ runtime is allowed in the default environment."""
+    versions = result.get("versions", {})
+    return (
+        result.get("passed") is True
+        and result.get("system") == "Windows"
+        and result.get("machine", "").lower() in {"amd64", "x86_64"}
+        and result.get("python", "").startswith("3.12.")
+        and result.get("source_commit") == os.environ.get("GITHUB_SHA")
+        and result.get("aer_mode") == "light"
+        and result.get("aer_packages") == []
+        and not (
+            {
+                "qiskit-aer",
+                "qiskit-aer-gpu",
+                "qiskit-aer-york-rev",
+                "qiskit-aer-york-runtime",
+                "qiskit-aer-york-compat",
+            }
+            & versions.keys()
+        )
+        and all(
+            versions.get("qiskit-aer-york-" + name) for name in ("core", "qiskit", "statevector")
+        )
+        and {"bell", "grover", "vqe", "qaoa"}.issubset(
+            result.get("checks", {}).get("york_statevector", {})
+        )
+    )
+
+
 def windows_algorithms_passed(result):
     """Require the Windows preset to exercise both York engines with this checkout."""
     checks = result.get("checks", {})
@@ -197,8 +233,15 @@ def windows_algorithms_passed(result):
         and features.issubset(result.get("features", []))
         and all(
             result.get("versions", {}).get(package)
-            for package in ("qiskit", "qiskit-ibm-runtime", "qiskit-aer-york-rev")
+            for package in (
+                "qiskit",
+                "qiskit-ibm-runtime",
+                "qiskit-aer-york-compat",
+                "qiskit-aer-york-runtime",
+            )
         )
+        and result.get("aer_mode") == "york"
+        and result.get("aer_packages") == ["qiskit-aer-york-compat", "qiskit-aer-york-runtime"]
         and "native_pyscf" in checks
         and algorithms.issubset(checks.get("york_statevector", {}))
         and (algorithms | {"runtime_local"}).issubset(checks.get("york_aer", {}))
@@ -236,11 +279,15 @@ def make_report(directory, needs, target="windows"):
     smoke_results = records("smoke-*.json")
     regressions = records("windows-regressions.json") if windows else []
     algorithms = []
+    defaults = records("windows-default.json") if windows else []
+    default_verified = len(defaults) == 1 and windows_default_passed(defaults[0])
     preset_verified = False
     if windows:
         if len(smoke_results) != 1 or not smoke_results[0].get("python", "").startswith("3.12."):
             failures.append("Expected a Windows Python 3.12 CPU result")
         algorithms = records("windows-native.json")
+        if not default_verified:
+            failures.append("Missing or invalid Windows Aer-free default evidence")
         preset_verified = len(algorithms) == 1 and windows_algorithms_passed(algorithms[0])
         if not preset_verified:
             failures.append("Missing or invalid Windows x64 York algorithm evidence")
@@ -262,7 +309,9 @@ def make_report(directory, needs, target="windows"):
             result.get("status") != "passed"
             or result.get("device") != "CPU"
             or not result.get("tests")
-            or result.get("aer_distribution", "").lower().replace("_", "-") != "qiskit-aer-york-rev"
+            or result.get("aer_distribution", "").lower().replace("_", "-")
+            != ("qiskit-aer-york-compat" if windows else "qiskit-aer-york-rev")
+            or (windows and not result.get("versions", {}).get("qiskit-aer-york-runtime"))
             or result.get("platform", {}).get("system") != system
             or (
                 windows
@@ -325,6 +374,7 @@ def make_report(directory, needs, target="windows"):
                 "target": target,
                 "failures": failures,
                 "algorithm_versions": [result.get("versions") for result in algorithms],
+                "default_versions": [result.get("versions") for result in defaults],
                 "regressions": regressions,
                 "packages": packages,
                 "runtime310": runtime310,
@@ -401,6 +451,11 @@ def make_report(directory, needs, target="windows"):
     lines += [f"| {name} | {result} |" for name, result in checks.items()]
     if failures:
         lines += ["", "## Failed requirements", ""] + [f"- {reason}" for reason in failures]
+    if default_verified:
+        lines += [
+            "",
+            "Windows default passed Bell, Grover, VQE and QAOA without any Aer or native runtime wheel.",
+        ]
     if preset_verified:
         preset = algorithms[0]["versions"]
         lines += [
@@ -471,6 +526,7 @@ def main():
     wheel_parser = subcommands.add_parser("check-wheel")
     wheel_parser.add_argument("wheel", type=Path)
     wheel_parser.add_argument("--gpu", action="store_true")
+    wheel_parser.add_argument("--split", action="store_true")
     regression_parser = subcommands.add_parser("windows-regressions")
     regression_parser.add_argument("--output", type=Path, required=True)
     report_parser = subcommands.add_parser("report")
@@ -489,7 +545,7 @@ def main():
                     stream.write(f"runtime310={result['runtime310']}\n")
         print(json.dumps(result, indent=2))
     elif args.command == "check-wheel":
-        print(json.dumps(check_wheel(args.wheel, args.gpu), indent=2))
+        print(json.dumps(check_wheel(args.wheel, args.gpu, args.split), indent=2))
     elif args.command == "windows-regressions":
         windows_regressions(args.output)
     else:

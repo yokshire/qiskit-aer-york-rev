@@ -68,6 +68,10 @@ target_include_directories(controller_wrappers PRIVATE ${AER_SIMULATOR_CPP_SRC_D
                                                PRIVATE ${AER_SIMULATOR_CPP_EXTERNAL_LIBS})
 target_link_libraries(controller_wrappers ${AER_LIBRARIES})
 target_compile_definitions(controller_wrappers PRIVATE ${AER_COMPILER_DEFINITIONS})
+# York: keep the C++ serializer's Python imports in the same namespace as the wheel.
+if(YORK_RUNTIME_NAMESPACE)
+    target_compile_definitions(controller_wrappers PRIVATE YORK_RUNTIME_NAMESPACE)
+endif()
 install(TARGETS controller_wrappers LIBRARY DESTINATION qiskit_aer/backends)
 
 # Install redistributable dependencies

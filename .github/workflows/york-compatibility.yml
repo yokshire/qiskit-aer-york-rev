@@ -75,9 +75,9 @@ jobs:
         run: black --check --target-version py310 tools/york_ci.py tools/york_smoke.py tools/york_build.py tools/york_plugin_ci.py tools/york_accelerator_smoke.py tools/york_modular_ci.py tools/york_modular_gpu_smoke.py tools/york_nature_smoke.py tools/york_data_benchmark.py tools/york_tests qiskit_aer/accelerators core data integrations drivers engines accelerators test/modular test/accelerators
       - name: Check Windows environment tool
         run: |
-          ruff check --select E9,F63,F7,F82 tools/york_windows.py test/york
+          ruff check --select E9,F63,F7,F82 tools/york_windows.py compat/src test/york test/york_runtime test/york_compat
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          black --check --target-version py310 tools/york_windows.py test/york
+          black --check --target-version py310 tools/york_windows.py compat/src test/york test/york_runtime test/york_compat
       - name: Automation regression tests
         run: python -m unittest discover -s tools/york_tests -v
 
@@ -219,14 +219,21 @@ jobs:
           "CMAKE_ARGS=-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-md" >> $env:GITHUB_ENV
           'CMAKE_GENERATOR=Visual Studio 17 2022' >> $env:GITHUB_ENV
       - name: Build York CPU wheel and test installed package on Windows
-        run: python tools/york_build.py --qiskit $env:QISKIT_VERSION --runtime $env:RUNTIME_VERSION --label $env:EVIDENCE_LABEL
+        run: python tools/york_build.py --split-windows --qiskit $env:QISKIT_VERSION --runtime $env:RUNTIME_VERSION --label $env:EVIDENCE_LABEL
       - name: Verify Windows plugin contracts
         run: .\.venv-york\Scripts\python.exe tools/york_plugin_ci.py
-      - name: Verify native Windows algorithm workflows with the built York wheel
+      - name: Assemble one York wheel set and verify the Aer-free Windows default
         run: |
-          $wheels = @(Get-ChildItem -LiteralPath artifacts/wheels -Filter '*-win_amd64.whl')
-          if ($wheels.Count -ne 1) { throw "Expected one Windows York CPU wheel" }
-          python -I tools/york_windows.py install --york-wheel $wheels[0].FullName --features algorithms ml chemistry runtime sqd
+          Copy-Item -Path artifacts/plugin-wheels/*.whl -Destination artifacts/wheels
+          python -I tools/york_windows.py manifest --wheel-dir artifacts/wheels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path artifacts/tools,artifacts/accelerators | Out-Null
+          Copy-Item -LiteralPath tools/york_windows.py,tools/york_modular_gpu_smoke.py,tools/york_accelerator_smoke.py,tools/york_nature_smoke.py -Destination artifacts/tools
+          Copy-Item -LiteralPath LICENSE.txt,WINDOWS_NATIVE.md,YORK_REVISION.md,MODULAR_ARCHITECTURE.md,START-WINDOWS.ko.md,NATURE_COMPATIBILITY.md,DATA_FLOW.md -Destination artifacts
+          Copy-Item -LiteralPath accelerators/README.md -Destination artifacts/accelerators
+          python -I artifacts/tools/york_windows.py install --venv artifacts/default-env --output artifacts/windows-default.json
+      - name: Verify native Windows algorithm workflows with the legacy facade
+        run: python -I artifacts/tools/york_windows.py install --compat --venv artifacts/compat-env --features algorithms ml chemistry runtime sqd --output artifacts/windows-native.json
       - name: Check native regressions on the installed Windows wheel
         run: |
           # Test-only optimizer; never add it to the York distribution or default preset.
@@ -239,8 +246,14 @@ jobs:
         with:
           name: york-windows-native
           path: |
+            artifacts/windows-default.json
             artifacts/windows-native.json
-            artifacts/wheels/*-win_amd64.whl
+            artifacts/wheels/*.whl
+            artifacts/wheels/york-manifest.json
+            artifacts/tools/*.py
+            artifacts/*.md
+            artifacts/accelerators/README.md
+            artifacts/LICENSE.txt
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

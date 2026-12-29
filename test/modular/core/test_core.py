@@ -3,7 +3,10 @@
 
 import importlib.util
 import importlib.metadata as metadata
+import json
+from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -12,12 +15,57 @@ from qiskit_aer_york import (
     Toolkit,
     MissingPluginError,
     PluginError,
+    describe_plugin,
     load_plugin,
     plugins,
 )
 
 
 class CoreTests(unittest.TestCase):
+    def test_static_contract_rejects_unsupported_api_before_import(self):
+        entry = metadata.EntryPoint("custom", "example:Factory", "qiskit_aer_york.engines")
+        dist = Mock(version="1.0", metadata={"Name": "custom-package"})
+        entry = entry._for(dist)
+        with tempfile.TemporaryDirectory() as folder:
+            descriptor = Path(folder, "example/york-plugin.json")
+            descriptor.parent.mkdir()
+            file = metadata.PackagePath("example/york-plugin.json")
+            file.dist = dist
+            dist.files = [file]
+            dist.locate_file.return_value = descriptor
+            with (
+                patch("qiskit_aer_york._entries", return_value=(entry,)),
+                patch.object(metadata.EntryPoint, "load") as load,
+            ):
+                descriptor.write_text(
+                    json.dumps({"api_version": 2, "engine": {"custom": ["cpu"]}}),
+                    encoding="utf-8",
+                )
+                info = Toolkit().describe("custom")
+                self.assertEqual(info.capabilities, ("cpu",))
+                self.assertIs(info.compatible, False)
+                self.assertEqual(plugins(), (info,))
+                with self.assertRaisesRegex(PluginError, "declares API 2"):
+                    load_plugin("custom")
+                load.assert_not_called()
+                descriptor.write_text(
+                    '{"api_version": 1, "engine": {"custom": ["cpu", "cpu"]}}',
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(PluginError, "Invalid"):
+                    describe_plugin("custom")
+                load.assert_not_called()
+
+    def test_legacy_descriptor_is_unknown_until_loaded(self):
+        entry = metadata.EntryPoint("legacy", "legacy:Factory", "qiskit_aer_york.engines")
+        with patch("qiskit_aer_york._entries", return_value=(entry,)):
+            self.assertIsNone(describe_plugin("legacy").compatible)
+            with patch.object(
+                metadata.EntryPoint, "load", return_value=lambda: Mock(api_version=True)
+            ):
+                with self.assertRaisesRegex(PluginError, "API 1"):
+                    load_plugin("legacy")
+
     def test_core_has_no_heavy_dependencies(self):
         for name in (
             "numpy",
@@ -27,6 +75,7 @@ class CoreTests(unittest.TestCase):
             "pyscf",
             "psi4",
             "qiskit_aer",
+            "qiskit_aer_york_runtime",
             "cupy",
             "pyopencl",
         ):
@@ -68,6 +117,8 @@ class CoreTests(unittest.TestCase):
         with patch("qiskit_aer_york._entries", return_value=(entry, entry)):
             with self.assertRaisesRegex(PluginError, "Multiple"):
                 load_plugin("bad")
+            with self.assertRaisesRegex(PluginError, "Multiple"):
+                describe_plugin("bad")
         entry.load.return_value = lambda: Mock(api_version=99)
         with patch("qiskit_aer_york._entries", return_value=(entry,)):
             with self.assertRaisesRegex(PluginError, "API 1"):

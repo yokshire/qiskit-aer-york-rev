@@ -1,77 +1,101 @@
 # Native Windows setup
 
-This preset targets x64 CPython 3.12 on Windows 10 or newer. It uses Windows
-Python, pip, and native wheels. No WSL, Bash, Linux interpreter, compiler, or
-IBM credentials are needed for the default path. Run from this checkout in
-PowerShell. A new virtual environment is required for each installation.
+The supported native target is Windows x64, CPython 3.12. No WSL, Bash, Linux
+interpreter, IBM credentials or compiler is required for the default install.
+Use PowerShell in the checkout root or the root of the extracted Windows kit.
+A new venv is required; the installer will not overwrite an existing environment.
 
 ```powershell
 py -3.12 -I tools/york_windows.py install
 ```
 
-The default installs Qiskit 2.6.3, official Aer 0.18.4, Algorithms 0.4.0 and
-York's optional statevector engine into `.venv-windows`. It checks dependencies,
-runs Bell, Grover, VQE and QAOA on both backends and writes
-`artifacts/windows-native.json`. Existing global packages are untouched.
-
-Select the environment's Scripts/python.exe in your IDE. Put notebooks and
-scripts outside this source root so the local qiskit_aer source directory does
-not shadow the installed package. For example, use the following from the checkout.
-
-```powershell
-$python = (Resolve-Path .\.venv-windows\Scripts\python.exe).Path
-Set-Location $env:TEMP
-& $python -c "from qiskit_aer import AerSimulator; print(AerSimulator().available_methods())"
-```
-
-Existing code retains its imports and result types.
+This installs Qiskit 2.6.3, Algorithms 0.4.0, York core, Qiskit integration and
+the York statevector engine. No official Aer, native controller or GPU SDK.
+It runs `pip check`, confirms import ownership, then checks Bell, Grover, VQE
+and QAOA. Evidence goes to `artifacts/windows-native.json` unless you select a
+different `--output`. Choose `.venv-windows\Scripts\python.exe` in your IDE.
+Keep notebooks outside the source tree because it contains the original
+`qiskit_aer` sources. The commands below use `-I` to prevent shadowing.
 
 ```python
 from qiskit import QuantumCircuit, transpile
-from qiskit_aer import AerSimulator
+from qiskit_aer_york import Simulator, Toolkit
 
-backend = AerSimulator()
+backend = Simulator().backend
 circuit = QuantumCircuit(2)
 circuit.h(0)
 circuit.cx(0, 1)
 circuit.measure_all()
 print(backend.run(transpile(circuit, backend), shots=1024).result().get_counts())
+print(Toolkit().describe("statevector").capabilities)
 ```
 
-For the lightweight path change the backend construction to
-`from qiskit_aer_york import Simulator` and `backend = Simulator().backend`.
-Use the same Qiskit transpiler, BackendSamplerV2 and BackendEstimatorV2.
-The lightweight engine supports ideal statevector evolution, up to four target
-qubits per gate and terminal measurement. Use Aer for noise and dynamic circuits.
-Installing official Aer alongside York's lightweight packages leaves the official
-Aer implementation intact. York's sampling changes apply to its own lightweight
-and accelerator adapters. They do not modify the official Aer binary.
+Use the SDK's BackendSamplerV2 and BackendEstimatorV2 on this backend. It
+supports ideal statevector evolution, up to four target qubits per gate and
+terminal measurement. Choose the full York CPU engine for noise, resets and
+dynamic circuits. It is **not** a Windows CUDA build of the C++ controller.
+
+## Choose a runtime
+
+| Install option | What the venv contains in addition to the default | Rerun with `check --aer` |
+|---|---|---|
+| None (or `--light`) | Nothing else | `light` |
+| `--native` | York C++ runtime and `Simulator("native-aer")`, no `qiskit_aer` import | `native` |
+| `--compat` | The above plus a separate legacy `qiskit_aer` facade | `york` |
+| `--upstream` | Official Aer 0.18.4 for comparison, no York C++ engine | `upstream` |
+
+The Windows kit contains `tools/york_windows.py` and `wheels/york-manifest.json`
+next to the 11 York wheels. The installer automatically selects that set.
+For a checkout and a trusted extracted `york-windows-native` CI artifact, pass
+`--wheel-dir <path-to-extracted-wheels>`. It checks names, package versions,
+namespaces and SHA-256 values before creating a venv. This detects stale or
+mixed files, **not** a malicious replacement of the entire kit. Use only a
+trusted build. Third-party dependencies still download from the configured
+Python index; this is not an offline installer.
+
+```powershell
+# Run these from the extracted kit, or add --wheel-dir in a source checkout.
+py -3.12 -I tools/york_windows.py install --native --venv artifacts/native --output artifacts/native.json
+py -3.12 -I tools/york_windows.py install --compat --venv artifacts/compat --features algorithms ml chemistry runtime sqd --output artifacts/compat.json
+.\artifacts\compat\Scripts\python.exe -I -c "from qiskit_aer import AerSimulator; print(AerSimulator().available_methods())"
+```
+
+To build from source see [native prerequisites](YORK_REVISION.md). With
+the resulting `qiskit_aer_york_runtime-*-cp312-cp312-win_amd64.whl`, pass
+`--york-wheel <path>` instead of `--wheel-dir` to build the Python plugins
+from this checkout. Add `--compat` for older scripts. The earlier single
+`qiskit_aer_york_rev-0.17.2.post2.dev0-...` wheel still works by itself with
+`--york-wheel` and already provides the old import path. Never combine that
+wheel, the facade or upstream Aer. Use separate environments for comparisons:
+the full engines also register Qiskit circuit methods and C++ types.
 
 ## Select only the required features
 
-Run installation commands from the checkout. An explicit feature list replaces
-the default list. These examples create separate environments.
+An explicit feature list replaces the default (`algorithms`). For example:
 
 ```powershell
-py -3.12 -I tools/york_windows.py install --light --venv artifacts/light --features algorithms
-py -3.12 -I tools/york_windows.py install --venv artifacts/science --features algorithms ml chemistry runtime sqd
-py -3.12 -I tools/york_windows.py install --venv artifacts/legacy --features optimization finance
+py -3.12 -I tools/york_windows.py install --venv artifacts/science --features algorithms ml chemistry sqd --output artifacts/science.json
+py -3.12 -I tools/york_windows.py install --venv artifacts/nvidia --features algorithms chemistry cuda12 --output artifacts/nvidia.json
+py -3.12 -I tools/york_windows.py install --venv artifacts/intel --features algorithms opencl --output artifacts/opencl.json
+.\artifacts\science\Scripts\python.exe -I tools/york_windows.py check --aer light --features algorithms ml chemistry sqd --output artifacts/science-recheck.json
 ```
 
-Use `--output` for separate JSON evidence. To rerun checks on an installed
-environment, use its interpreter and select the matching Aer owner.
-
-```powershell
-.\artifacts\science\Scripts\python.exe -I tools/york_windows.py check --aer upstream --features algorithms ml chemistry runtime sqd
-```
+GPU presets run a single-precision Bell circuit and require GPU device metadata.
+OpenCL uses the first available GPU. Select an Intel GPU explicitly in your code
+with `Simulator("opencl", precision="single", engine_options={"vendor": "intel"})`.
+Use `Simulator("cuda")` for NVIDIA. Gate evolution runs on-device; sampling and
+observable evaluation run on the host. The installer does not install drivers.
+See [hardware checks and limitations](accelerators/README.md).
 
 | Option | Package and tested use | Scope |
 |---|---|---|
 | algorithms | qiskit-algorithms 0.4.0, Grover on a marked state, VQE on Z, QAOA on ZZ | Ecosystem Member |
 | ml | qiskit-machine-learning 0.9.1, SamplerQNN forward pass | Ecosystem Member |
 | chemistry | qiskit-nature 0.8.0, native PySCF 2.15.1, H₂ reference and mapped Hamiltonian comparison | Ecosystem Member, external chemistry driver |
-| runtime | qiskit-ibm-runtime 0.53.0, local SamplerV2 with Aer | Requires full Aer for this local execution path |
+| runtime | qiskit-ibm-runtime 0.53.0, local SamplerV2 with Aer | Requires --compat, a legacy York wheel or --upstream |
 | sqd | qiskit-sqd 1.0.0, fermion subspace diagonalization with sampled determinants | Experimental project, pulls PySCF and JAX |
+| cuda12 | CuPy CUDA 12.x 14.3.0 with toolkit components | NVIDIA GPU and compatible driver |
+| opencl | PyOpenCL 2026.1.5 | GPU with a vendor OpenCL runtime |
 | optimization | qiskit-optimization 0.7.0, local binary objective via NumPyMinimumEigensolver | Alumni, optional legacy check |
 | finance | qiskit-finance 0.4.1, two synthetic assets via Optimization | Deprecated Alumni, optional legacy check |
 
@@ -82,30 +106,25 @@ York. These checks exercise small public-API examples. The legacy options allow
 source distributions for docplex and fastdtw; all other third-party requirements
 use wheels. The default preset does not install these legacy packages.
 
-## Full York build
+## Updating safely
 
-Use a dedicated environment with the Windows x64 York CPU wheel from a trusted
-build of this checkout. It shares the qiskit_aer namespace with official Aer.
-The installer never places both distributions in the same environment.
+Keep the working environment until the new one passes. Extract a single trusted
+build to a fresh directory, choose a new `--venv`, repeat your feature list and
+switch the interpreter only after `check` passes. To roll back, select the
+previous interpreter. Do not upgrade one member of a checked set in place.
 
-```powershell
-$wheel = (Get-Item .\artifacts\wheels\qiskit_aer_york_rev-*-cp312-cp312-win_amd64.whl).FullName
-py -3.12 -I tools/york_windows.py install --venv artifacts/native --york-wheel $wheel --features algorithms ml chemistry runtime sqd
-```
-
-Use `check --aer york` for this mode and `check --aer light` for the Aer-free mode.
-Windows x64 is the default CI target for pull requests, pushes to main and the
-three-hour schedule. The Windows CI job builds the native York wheel with MSVC,
-then runs this separate installation and uploads the wheel and the JSON results.
-The report checks the source commit and requires both York engines to complete
-the algorithm examples. The latest SDK/Runtime smoke checks run separately from
-the pinned preset. The manual Linux diagnostic has its own report and cannot
-change the Windows compatibility issue. Building the
-wheel locally requires the [native build prerequisites](YORK_REVISION.md).
-IBM Runtime local simulation uses Aer internally. Use Qiskit SDK backend primitives
-for direct lightweight execution. No cloud hardware is accessed by these tests.
+Windows CI verifies the current stable SDK and IBM Runtime in a separate native
+smoke environment as well as the pinned preset. Runtime checks are local only.
+Hosted Windows CI does not certify a physical GPU.
 
 ## Numerical behavior
+
+Use native build `0.17.2.post2.dev2` or later for typed classical expressions.
+The earlier standalone and first split build could wrap high register bits
+in `expr.equal` and invert `Uint` to `Bool`. Expressions use 1–64-bit unsigned
+integers; wider operands are rejected. Tuple conditions such as
+`circuit.if_test((register, mask))` use a different path and can be wider.
+The migration option preserves the old binary, not fixes made after it was built.
 
 The lightweight and accelerator adapters execute supported custom unitary
 gates by their matrices, even if their names coincide with directives. The

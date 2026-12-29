@@ -890,7 +890,7 @@ class AerSimulator(AerBackend):
     def available_devices(self):
         """Return the available simulation methods."""
         if getattr(self.options, "accelerator", None):
-            from qiskit_aer.accelerators import accelerator_devices
+            from ..accelerators import accelerator_devices
 
             devices = accelerator_devices(self.options.accelerator)
             selector = self.options.accelerator_options or {}
@@ -940,7 +940,7 @@ class AerSimulator(AerBackend):
             run_options.pop("accelerator", None)
             run_options.pop("accelerator_options", None)
             return super().run(circuits, parameter_binds=parameter_binds, **run_options)
-        from qiskit_aer.accelerators.statevector import submit_job
+        from ..accelerators.statevector import submit_job
 
         options = {
             "shots": self.options.shots,

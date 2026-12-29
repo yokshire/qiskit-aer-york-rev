@@ -16,6 +16,15 @@ SPEC.loader.exec_module(BUILD)
 
 
 class YorkBuildTests(unittest.TestCase):
+    def test_split_layout_overrides_inherited_legacy_namespace(self):
+        with patch.dict(os.environ, {"CMAKE_ARGS": "-DYORK_RUNTIME_NAMESPACE=OFF"}, clear=True):
+            environment = BUILD.build_environment(Path.cwd(), split=True)
+        self.assertEqual(environment["QISKIT_AER_PACKAGE_NAME"], "qiskit-aer-york-runtime")
+        flags = environment["SKBUILD_CONFIGURE_OPTIONS"]
+        self.assertGreater(
+            flags.index("-DYORK_RUNTIME_NAMESPACE=ON"), flags.index("-DYORK_RUNTIME_NAMESPACE=OFF")
+        )
+
     def test_cuda_shell_cannot_change_default_distribution_or_backend(self):
         original = {
             "QISKIT_AER_PACKAGE_NAME": "qiskit-aer-york-rev-gpu",

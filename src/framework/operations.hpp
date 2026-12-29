@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
@@ -60,7 +61,7 @@ bool isBoolBinaryOp(const BinaryOp binary_op) {
 
 uint_t truncate(const uint_t val, const size_t width);
 uint_t truncate(const uint_t val, const size_t width) {
-  size_t shift = 64 - width;
+  size_t shift = std::numeric_limits<uint_t>::digits - width;
   return (val << shift) >> shift;
 }
 
@@ -89,7 +90,11 @@ inline std::shared_ptr<T> get_wider_type(std::shared_ptr<T> left,
 
 class Uint : public ScalarType {
 public:
-  Uint(const size_t size) : ScalarType(ValueType::Uint, size) {}
+  Uint(const size_t size) : ScalarType(ValueType::Uint, size) {
+    // York: typed expressions use a single uint_t, unlike bfunc bit masks.
+    if (size == 0 || size > std::numeric_limits<uint_t>::digits)
+      throw std::invalid_argument("Unsupported classical Uint expression width.");
+  }
 };
 
 class Bool : public ScalarType {
@@ -123,7 +128,8 @@ public:
     if (operand->type->type == ValueType::Bool)
       return operand->eval_bool(memory);
     else if (operand->type->type == ValueType::Uint)
-      return operand->eval_uint(memory) == 0ul;
+      // York: integer-to-bool casts are true for nonzero values.
+      return operand->eval_uint(memory) != 0;
     else
       throw std::invalid_argument(R"(invalid cast: from unknown type.)");
   }
@@ -175,8 +181,9 @@ private:
     for (const uint_t cbit_idx : cbit_idxs) {
       if (memory.size() <= cbit_idx)
         throw std::invalid_argument(R"(invalid cbit index.)");
-      if (memory[memory.size() - cbit_idx - 1] == '1')
-        val |= (1 << shift);
+      // York: avoid signed 32-bit shifts and wrapping discarded high bits.
+      if (shift < type->width && memory[memory.size() - cbit_idx - 1] == '1')
+        val |= (uint_t{1} << shift);
       ++shift;
     }
     return truncate(val, type->width);

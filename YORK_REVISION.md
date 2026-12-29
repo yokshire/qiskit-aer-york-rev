@@ -12,17 +12,20 @@ It does not replace or close upstream PRs #2458 and #2459 in
 - Bootstrap source: upstream commit `755381a015037c66af3e3d0cc54ff1a56dbe7ace`.
 - Integrated patches: the CUDA/C++ compiler-selection fix and local-wheel
   `$ORIGIN` RPATH fix, including both verification tools and release notes.
-- Development version: `0.17.2.post2.dev0` (accelerator API 1).
-- Default modular core: `qiskit-aer-york-core` 0.1.0.
-- Optional Qiskit integration, CPU statevector and native bridge: separate 0.1.0 wheels.
-- Optional full native CPU bundle: `qiskit-aer-york-rev`.
-- GPU plugin wheels: 0.2.0; depend on the core and optional Qiskit integration,
+- York module train: **0.3.0** (plugin API 1). The default Windows preset
+  installs `qiskit-aer-york-core`, the Qiskit integration and CPU statevector.
+- Native implementation: `qiskit-aer-york-runtime` 0.17.2.post2.dev2. Its
+  historical version identifies the bundled Aer implementation, not York's
+  plugin API or the version of the Qiskit SDK.
+- Optional legacy import layer: `qiskit-aer-york-compat` 0.3.0. It requires
+  the exact native build, and owns `qiskit_aer` instead of the runtime.
+- GPU plugin wheels: 0.3.0; depend on the core and optional Qiskit integration,
   not the full native bundle. See [modular architecture](MODULAR_ARCHITECTURE.md).
 - Optional plugins: `qiskit-aer-york-opencl` and `qiskit-aer-york-cupy`, using
   separate `qiskit_aer_york_*` namespaces. They run independently of the native CPU bundle and can coexist with it.
 - Older standalone CUDA 12 name: `qiskit-aer-york-rev-gpu`.
-- The base and older standalone GPU build both own `qiskit_aer`. Install only
-  one of these base distributions. The new plugins do not overwrite their files.
+- The earlier standalone CPU (`qiskit-aer-york-rev`) and GPU wheels, the
+  optional facade and upstream Aer each own `qiskit_aer`. Never mix them.
 - There is no published York wheel yet. CI builds are not release artifacts;
   the CUDA CI build targets compute capability 8.6, not all NVIDIA GPUs.
 
@@ -32,6 +35,22 @@ AI tool used: OpenAI Codex (model: `gpt-daybreak-blue-latest` for the initial im
 
 York automation was also prepared with OpenAI Codex. Its automated review is
 deterministic testing/reporting, **not** an AI code review.
+
+### Package version policy
+
+York controls its own version line. During 0.x, patch updates retain the
+declared API and compatible first-party modules require the same minor line
+(`>=0.3,<0.4`). Change the train for incompatible packaging changes. Increment
+the integer plugin API only for a breaking factory/protocol change. Retain
+the legacy entry points when migrating clients. The Windows preset deliberately
+uses an **exact** tested set, not every combination allowed by those ranges.
+
+For a new set, update the package project metadata, native VERSION.txt and
+runtime pins when applicable, and the expectations in `tools/york_windows.py`.
+Build from a clean checkout, validate the complete 11-wheel manifest, and
+test a fresh environment. Do not mix artifacts from different commits. A
+manifest records filenames, versions and SHA-256 hashes, not authenticity.
+CI artifacts are for testing, not a PyPI release or a signing service.
 
 ## Schedule and scope
 
@@ -63,7 +82,9 @@ evidence or a failed test causes the report to fail.
    `test/york`. Its report checks coverage per module and rejects skipped
    cases. CVXPY is installed for the noise approximation test only, not as a
    required dependency of the distributed simulator.
-3. Install that Windows wheel in a separate environment with the pinned
+3. Test the split controller before installing the legacy aliases. Verify a
+   separate default install without either wheel, then install the complete
+   Windows backend in another environment with the pinned
    [Windows preset](WINDOWS_NATIVE.md). Require the current commit's Grover,
    VQE, QAOA, SamplerQNN and SQD results on both the York and lightweight
    backends, plus the native PySCF and Runtime local checks.
@@ -121,9 +142,11 @@ The helper uses system C++ libraries by default, without CUDA or Thrust:
   The existing bundled Windows OpenBLAS library is included in the wheel.
 
 ```text
-python tools/york_build.py --qiskit <exact-qiskit-version> --runtime <exact-runtime-version>
+py -3.12 tools/york_build.py --split-windows --qiskit 2.6.3 --runtime 0.53.0
 ```
 
+The split build produces a Windows controller and a separate pure-Python import
+facade. Without `--split-windows`, the helper keeps the old standalone layout.
 `--use-conan` is available for existing Conan 1.x build setups instead of system
 libraries. The helper does not install system packages or compilers. This is
 a development wheel for the build platform, not a portable release wheel.

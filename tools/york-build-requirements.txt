@@ -1,6 +1,6 @@
 # Keep the legacy CMake FindCUDA and scikit-build toolchain reproducible.
 build>=1.2,<2
-setuptools>=75,<82
+setuptools>=77,<82
 wheel>=0.45,<1
 scikit-build>=0.18,<0.19
 cmake>=3.24,<3.30

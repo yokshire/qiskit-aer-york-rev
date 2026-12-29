@@ -63,16 +63,14 @@ if platform.system() == "Darwin":
     np.dot(np.zeros(100), np.zeros(100))
 # ... ¯\_(ツ)_/¯
 
+# York: load the implementation relative to its installed namespace.
 # pylint: disable=wrong-import-position
-from qiskit_aer.aerprovider import AerProvider
-from qiskit_aer.jobs import AerJob
-from qiskit_aer.aererror import AerError
-from qiskit_aer.backends import *
-from qiskit_aer import library
-from qiskit_aer import quantum_info
-from qiskit_aer import noise
-from qiskit_aer import utils
-from qiskit_aer.version import __version__
+from .aerprovider import AerProvider
+from .jobs import AerJob
+from .aererror import AerError
+from .backends import *
+from . import library, quantum_info, noise, utils
+from .version import __version__
 
 
 # Global instance to be used as the entry point for convenience.

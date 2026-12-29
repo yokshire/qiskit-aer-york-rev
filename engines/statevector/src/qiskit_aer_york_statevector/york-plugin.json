@@ -1,0 +1,6 @@
+{
+  "api_version": 1,
+  "engine": {
+    "statevector": ["cpu", "statevector", "terminal-measurement", "fp32", "fp64"]
+  }
+}

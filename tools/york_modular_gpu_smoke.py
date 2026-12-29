@@ -17,7 +17,7 @@ from qiskit_aer_york_qiskit import save_statevector
 
 
 def main():
-    if importlib.util.find_spec("qiskit_aer") is not None:
+    if any(importlib.util.find_spec(name) for name in ("qiskit_aer", "qiskit_aer_york_runtime")):
         raise RuntimeError("Run this evidence tool in an environment WITHOUT native Aer")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--accelerator", required=True, choices=["opencl", "cuda", "rocm"])

@@ -88,6 +88,15 @@ with open(README_PATH, encoding="utf-8") as readme_file:
 
 
 cmake_args = []
+# York: one source tree, two explicit layouts. The split build never installs
+# qiskit_aer; only the optional compatibility wheel owns that import.
+split_runtime = PACKAGE_NAME == "qiskit-aer-york-runtime"
+namespace = "qiskit_aer_york_runtime" if split_runtime else "qiskit_aer"
+package_dirs = {
+    package.replace("qiskit_aer", namespace, 1): package.replace(".", "/")
+    for package in setuptools.find_packages(include=["qiskit_aer", "qiskit_aer.*"])
+}
+cmake_args.append(f"-DYORK_RUNTIME_NAMESPACE={'ON' if split_runtime else 'OFF'}")
 is_win_32_bit = platform.system() == "Windows" and platform.architecture()[0] == "32bit"
 if is_win_32_bit:
     cmake_args.append("-DCMAKE_GENERATOR_PLATFORM=Win32")
@@ -96,7 +105,8 @@ if is_win_32_bit:
 setup(
     name=PACKAGE_NAME,
     version=VERSION,
-    packages=setuptools.find_packages(exclude=["test*"]),
+    packages=list(package_dirs),
+    package_dir=package_dirs,
     cmake_source_dir=".",
     description="General-purpose York revision of Aer for Qiskit circuit simulation",
     long_description=README,
@@ -110,7 +120,7 @@ setup(
     python_requires=">=3.10",
     install_requires=requirements,
     include_package_data=False,
-    package_data={"qiskit_aer": ["VERSION.txt"], "qiskit_aer.library": ["*.csv"]},
+    package_data={namespace: ["VERSION.txt"], f"{namespace}.library": ["*.csv"]},
     cmake_args=cmake_args,
     keywords="qiskit, simulator, quantum computing, backend",
     zip_safe=False,

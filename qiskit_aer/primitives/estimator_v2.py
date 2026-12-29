@@ -24,7 +24,8 @@ from qiskit.primitives.containers.estimator_pub import EstimatorPub
 from qiskit.primitives.primitive_job import PrimitiveJob
 from qiskit.quantum_info import Pauli
 
-from qiskit_aer import AerSimulator
+# York: resolve native imports within the installed runtime.
+from .. import AerSimulator
 
 
 @dataclass
