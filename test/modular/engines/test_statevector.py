@@ -94,10 +94,12 @@ class EngineTests(unittest.TestCase):
 
     def test_installed_engine_contracts(self):
         engines = {info.name: info for info in plugins()}
-        for engine in ("statevector", "cuda", "opencl", "rocm"):
+        for engine in ("statevector", "density_matrix", "cuda", "opencl", "rocm"):
             self.assertIs(engines[engine].compatible, True)
             self.assertIn("terminal-measurement", engines[engine].capabilities)
-            self.assertNotIn("noise", engines[engine].capabilities)
+            self.assertIn("noise", engines[engine].capabilities)
+            self.assertIn("control-flow", engines[engine].capabilities)
+            self.assertIn("density-matrix", engines[engine].capabilities)
         self.assertIn("cpu", engines["statevector"].capabilities)
         self.assertIn("gpu", engines["cuda"].capabilities)
         self.assertIn("device-dependent-fp64", engines["opencl"].capabilities)
@@ -202,14 +204,16 @@ class EngineTests(unittest.TestCase):
         for options in ({"shots": 0}, {"max_memory_mb": -1}, {"precision": "half"}, {"typo": 1}):
             with self.assertRaises(SimulationError):
                 simulator.run(circuit, **options)
+        circuit.x(0)
         circuit.reset(0)
-        with self.assertRaisesRegex(SimulationError, "reset"):
-            simulator.run(circuit).result()
+        circuit.measure_all()
+        self.assertEqual(simulator.run(circuit, shots=8).result().get_counts(), {"0": 8})
         circuit = QuantumCircuit(1, 1)
         circuit.measure(0, 0)
         circuit.x(0)
-        with self.assertRaisesRegex(SimulationError, "terminal"):
-            simulator.run(circuit).result()
+        self.assertEqual(simulator.run(circuit, shots=8).result().get_counts(), {"0": 8})
+        circuit.measure(0, 0)
+        self.assertEqual(simulator.run(circuit, shots=8).result().get_counts(), {"1": 8})
         with self.assertRaisesRegex(SimulationError, "max_memory_mb"):
             simulator.run(QuantumCircuit(20), max_memory_mb=1).result()
 

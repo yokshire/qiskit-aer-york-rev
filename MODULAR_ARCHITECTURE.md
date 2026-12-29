@@ -18,9 +18,9 @@ optional extras provide equivalent package presets.
 | `qiskit-aer-york-qiskit` / `integrations/qiskit` | Qiskit circuits, BackendV2, jobs, results and primitive adapters | Qiskit and NumPy; Qiskit brings SciPy |
 | `qiskit-aer-york-nature` / `integrations/nature` | Portable molecular data and qubit mapping | Qiskit Nature; no PySCF/Psi4 SDK |
 | `qiskit-aer-york-pyscf` / `drivers/pyscf` | Native Windows x64, Linux, or macOS chemistry worker; WSL opt-in | None by default; PySCF belongs to the selected worker |
-| `qiskit-aer-york-statevector` / `engines/statevector` | Ideal CPU statevector engine | Qiskit integration; no native Aer |
-| `qiskit-aer-york-opencl` / `accelerators/opencl` | OpenCL GPU statevector engine | Qiskit integration and PyOpenCL; vendor driver |
-| `qiskit-aer-york-cupy` / `accelerators/cupy` | CUDA or ROCm GPU statevector engine | Qiskit integration; separately selected CuPy SDK build |
+| `qiskit-aer-york-statevector` / `engines/statevector` | CPU statevector and density-matrix engines | Qiskit integration; no native Aer |
+| `qiskit-aer-york-opencl` / `accelerators/opencl` | OpenCL GPU state and readout kernels | Qiskit integration and PyOpenCL; vendor driver |
+| `qiskit-aer-york-cupy` / `accelerators/cupy` | CUDA or ROCm GPU state and readout kernels | Qiskit integration; separately selected CuPy SDK build |
 | `qiskit-aer-york-native` / `engines/native` | Bridge for `Simulator("native-aer")` | Requires an explicitly selected York runtime to execute; never selects upstream Aer |
 | `qiskit-aer-york-runtime` / split Windows build | Native C++ CPU methods, noise and primitives, under `qiskit_aer_york_runtime` | Qiskit, NumPy, SciPy, psutil, dateutil |
 | `qiskit-aer-york-compat` / `compat` | Legacy `qiskit_aer` import aliases | Exact York runtime; no second copy of the native controller |
@@ -136,20 +136,53 @@ remain usable (`compatible is None`). A conflicting name, malformed declaration
 or unsupported API is rejected before calling the factory. The returned
 object must still implement the advertised integer `api_version`.
 
-## Current lightweight engine capabilities
+## Independent engines in York 0.4
 
-The CPU, OpenCL and CuPy engines share the optional Qiskit integration's ideal
-statevector adapter. It supports unitary gates on up to four targets, barriers,
-global phase, parameter batches, terminal measurements, reproducible host shot
-sampling, and Qiskit BackendSamplerV2/BackendEstimatorV2. Transpile larger gates
-to `u`/`cx` with the selected `.backend`. Reset, noise, control flow and intermediate
-measurements require the native engine and fail explicitly on these engines.
+The CPU, CUDA and OpenCL paths and the optional legacy accelerator facade
+share a planner and executor in the Qiskit integration. They do not invoke
+the native Aer controller for unsupported operations. The core still has
+zero mandatory runtime dependencies. See the [Windows examples](WINDOWS_NATIVE.md).
 
-Use `qiskit_aer_york_qiskit.save_statevector(circuit)` to append a save directive
-without importing Aer. Observable and shot evaluation run on the CPU even when
-gate evolution runs on the GPU. Results report the actual engine, device,
-precision, gate count and driver details. `max_memory_mb` bounds the estimated
-engine working buffers, not all Qiskit plans, saved results or SDK allocations.
+- `Simulator()` starts with ideal statevector evolution. With the default
+  `method="automatic"`, a quantum noise model or inline Kraus channel
+  selects density matrices. Readout errors alone do not require a density
+  matrix. Explicit `method="statevector"` rejects quantum noise.
+- `Simulator("density_matrix")` selects CPU mixed states. On a GPU choose
+  `Simulator("cuda", method="density_matrix")` or the corresponding
+  OpenCL backend. Matrix elements are stored in column-major order. Each
+  unitary acts on row and conjugate column indices; local channels act on
+  both together. The engine does not form a full-system superoperator.
+- Unitary gates may target up to four qubits; transpile wider gates first.
+  Use `qiskit_aer_york_qiskit.noise.NoiseModel` with `add_quantum_error`
+  or `add_all_qubit_quantum_error` for one- or two-qubit CPTP channels.
+  Local errors take precedence over defaults and successive quantum errors
+  on the same key compose in order. Match the gate names **after** transpilation.
+  Measurement quantum errors occur before collapse; reset/gate errors follow
+  the operation. Single-bit readout matrices use rows = physical value,
+  columns = reported value. Feedback sees the reported bit. Explicit Aer
+  models with supported local errors can also be supplied. Custom noise passes,
+  correlated readout errors and non-CPTP channels are outside this interface.
+- Measurement, reset, nested if/else, switch, for/while, break and continue
+  use mapped classical registers and Bool/Uint predicates. Each measured
+  outcome groups shots with the same history. Sibling groups replay a shared
+  prefix on one state instead of retaining an exponential number of states.
+  Control flow and readout flips run on the host. The default step limit is
+  10,000; `max_control_flow_steps` limits loop expansion and runtime jumps.
+  Jobs exceeding the limit fail. The independent Python predicates and the
+  separate C++ engine do not share an integer-width restriction.
+- `save_statevector`, `save_density_matrix` and `save_expectation_value`
+  are helpers in `qiskit_aer_york_qiskit`. Full states use circuit order.
+  Use a density matrix or Pauli expectation after measurement/reset. Results
+  after stochastic branches are averages weighted by observed shots, not an
+  exact sum over every possible branch. Conditional, per-shot and in-block
+  saves are rejected. Explicit state saves transfer the state to the host.
+  Pauli expectation saves are distinct from the SDK's sampled BackendEstimatorV2.
+- State storage grows as 2^n complex entries for pure states or 4^n for
+  mixed states. `max_memory_mb` (default 1024) estimates working buffers,
+  shot scratch space, saved arrays and requested memory before allocating
+  states. It is not a process-wide bound on Python objects, SDK caches,
+  plans, or the counts dictionary. Prefer observable-only results when
+  possible. Device allocation limits are checked separately.
 
 ## Third-party plugins
 

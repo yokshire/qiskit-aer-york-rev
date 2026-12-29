@@ -70,7 +70,7 @@ class WindowsPresetTests(unittest.TestCase):
                 if dep.startswith(PREFIX + "runtime"):
                     self.assertEqual(dep, WIN["RUNTIME"] + "==" + WIN["NATIVE_VERSION"])
                 elif dep.startswith(PREFIX):
-                    self.assertTrue(dep.endswith(">=0.3,<0.4"), dep)
+                    self.assertTrue(dep.endswith(">=0.4,<0.5"), dep)
                 else:
                     self.assertFalse(dep.startswith("qiskit-aer"), dep)
         self.assertEqual(

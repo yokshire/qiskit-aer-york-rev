@@ -4,6 +4,8 @@
 import numpy as np
 from collections import OrderedDict
 
+from qiskit_aer_york_qiskit.readout import DeviceReadout, kernel_source
+
 KERNEL = r"""
 typedef {real} real_t;
 struct complex_t {{ real_t x, y; }};
@@ -34,6 +36,7 @@ extern "C" __global__ void apply_matrix(const complex_t *input, complex_t *outpu
 
 class _Provider:
     api_version = 1
+    york_mixed_state = True
     hip = False
 
     def __init__(self):
@@ -104,12 +107,13 @@ class ROCmEngine(CUDAEngine):
     engine = "rocm"
 
 
-class _State:
+class _State(DeviceReadout):
     def __init__(self, cp, metadata, num_qubits, precision):
         self.cp = cp
         self.metadata = metadata
         self.device = cp.cuda.Device(int(metadata["device_id"]))
         self.dtype = np.complex128 if precision == "double" else np.complex64
+        self.real_dtype = np.float64 if precision == "double" else np.float32
         self.size = 1 << num_qubits
         self._matrices = OrderedDict()
         self.metadata = dict(metadata, matrix_uploads=0, matrix_upload_hits=0)
@@ -121,13 +125,16 @@ class _State:
                 raise MemoryError("Statevector exceeds selected GPU free memory")
             # At most 32 small gate/target buffers, further limited by free memory.
             self._cache_limit = min(32, max(1, (free - required) // 4112))
-            initial = np.zeros(self.size, dtype=self.dtype)
-            initial[0] = 1
-            self.current = cp.asarray(initial)
+            self.current = cp.zeros(self.size, dtype=self.dtype)
+            self.current[0] = 1
             self.spare = cp.empty_like(self.current)
-            self.kernel = cp.RawKernel(
-                KERNEL.format(real="double" if precision == "double" else "float"), "apply_matrix"
-            )
+            source = KERNEL.format(real="double" if precision == "double" else "float")
+            source += kernel_source("cuda")
+            self.kernel = cp.RawKernel(source, "apply_matrix")
+            self._kernels = {
+                name: cp.RawKernel(source, name)
+                for name in ("weights", "pauli_terms", "reduce_level", "draw_samples")
+            }
 
     def apply(self, matrix, qubits):
         with self.device:
@@ -156,6 +163,37 @@ class _State:
                 ),
             )
             self.current, self.spare = self.spare, self.current
+
+    def reset_zero(self):
+        with self.device:
+            self.current.fill(0)
+            self.current[0] = 1
+
+    def _upload(self, host):
+        with self.device:
+            return self.cp.asarray(host)
+
+    def _launch(self, name, size, *args):
+        with self.device:
+            self._kernels[name](((size + 127) // 128,), (128,), args)
+
+    def _scalar(self):
+        with self.device:
+            return float(self.spare.view(self.real_dtype)[1].item())
+
+    def _draw(self, n, draws):
+        with self.device:
+            samples = self.cp.empty(len(draws), dtype=self.cp.uint64)
+            self._launch(
+                "draw_samples",
+                len(draws),
+                self.spare,
+                self.cp.asarray(draws),
+                samples,
+                np.uint64(n),
+                np.uint64(len(draws)),
+            )
+            return self.cp.asnumpy(samples)
 
     def to_host(self):
         with self.device:

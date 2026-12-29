@@ -54,7 +54,7 @@ class YorkCITests(unittest.TestCase):
                         "qiskit": "1.0.0",
                         "qiskit-ibm-runtime": "0.9.0" if minor == 10 else "1.0.0",
                         **(
-                            {"qiskit-aer-york-runtime": "0.17.2.post2.dev2"}
+                            {"qiskit-aer-york-runtime": "0.17.2.post2.dev3"}
                             if target == "windows"
                             else {}
                         ),
@@ -80,6 +80,18 @@ class YorkCITests(unittest.TestCase):
                 sampler_qnn=[[1, 0], [0, 1]],
                 sqd=-2,
             )
+            research = {
+                "counts": {"00": 128, "11": 384},
+                "expectation": -0.5,
+                "metadata": dict(
+                    engine="density_matrix",
+                    method="density_matrix",
+                    branch_groups=2,
+                    device="CPU",
+                    sampling_device="CPU",
+                    observable_device="CPU",
+                ),
+            }
             CI.write_json(
                 path / "windows-default.json",
                 {
@@ -91,10 +103,10 @@ class YorkCITests(unittest.TestCase):
                     "aer_mode": "light",
                     "aer_packages": [],
                     "versions": {
-                        "qiskit-aer-york-" + key: "0.3.0"
+                        "qiskit-aer-york-" + key: "0.4.0"
                         for key in ("core", "qiskit", "statevector")
                     },
-                    "checks": {"york_statevector": common},
+                    "checks": {"york_statevector": common, "york_research": research},
                 },
             )
             CI.write_json(
@@ -109,13 +121,14 @@ class YorkCITests(unittest.TestCase):
                     "aer_mode": "york",
                     "aer_packages": ["qiskit-aer-york-compat", "qiskit-aer-york-runtime"],
                     "versions": {
-                        "qiskit-aer-york-compat": "0.3.0",
-                        "qiskit-aer-york-runtime": "0.17.2.post2.dev2",
+                        "qiskit-aer-york-compat": "0.4.0",
+                        "qiskit-aer-york-runtime": "0.17.2.post2.dev3",
                         "qiskit": "1.0.0",
                         "qiskit-ibm-runtime": "1.0.0",
                     },
                     "checks": {
                         "york_statevector": common,
+                        "york_research": research,
                         "york_aer": dict(common, runtime_local={"00": 64, "11": 64}),
                         "native_pyscf": -1.116998996754004,
                     },
@@ -218,6 +231,13 @@ class YorkCITests(unittest.TestCase):
                 ("windows-default.json", ("versions", "qiskit-aer"), "0.18.4"),
                 ("windows-default.json", ("aer_mode",), "upstream"),
                 ("windows-default.json", ("checks",), {}),
+                ("windows-default.json", ("checks", "york_research", "expectation"), 0.5),
+                (
+                    "windows-native.json",
+                    ("checks", "york_research", "metadata", "engine"),
+                    "native-aer",
+                ),
+                ("windows-native.json", ("checks", "york_research", "counts"), {"11": 512}),
                 ("windows-regressions.json", ("passed",), False),
                 ("windows-regressions.json", ("source_commit",), "stale"),
                 ("windows-regressions.json", ("skipped",), 1),

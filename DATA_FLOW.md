@@ -96,10 +96,15 @@ contents and shape, within one job. The lookup has at most 256 entries; it never
 keys a mutable custom gate by its name. Plans retain the matrices they need.
 OpenCL/CuPy states additionally reuse at most 32 uploaded gate/target pairs on
 their own device/context and precision, with a lower limit when memory is tight.
-Device caches end with the state; no context or device pointers cross jobs.
+Gate caches end with the state. An OpenCL provider reuses a compiled program
+and context per device and precision. Live queues, kernels and state buffers
+remain independent, including when jobs run concurrently.
 
-Multiple saves, observables and terminal sampling reuse a host snapshot until a
-gate changes the state. Saved result objects retain their own values. Job metadata
+CPU observations and repeated full-state saves reuse a host snapshot until a
+gate changes the state. The first-party GPU plugins now use the spare state
+buffer for probability trees and Pauli reductions instead. Seeded random numbers
+come from the host; basis selection is on-device. A direct observable result
+does not require a full state export. Saved objects retain their own values. Job metadata
 reports matrix validations/hits, uploads/hits, and host state transfers so the
 benefit can be checked for the actual workload. These caches add bounded lookup
 storage; `max_memory_mb` still estimates state working buffers rather than total

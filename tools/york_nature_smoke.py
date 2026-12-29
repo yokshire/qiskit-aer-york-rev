@@ -13,7 +13,7 @@ from qiskit.quantum_info import Statevector
 from qiskit_nature.second_q.circuit.library import HartreeFock
 from qiskit_nature.second_q.mappers import JordanWignerMapper
 from qiskit_aer_york import Toolkit
-from qiskit_aer_york_qiskit import save_statevector
+from qiskit_aer_york_qiskit import save_expectation_value, save_statevector
 
 
 def main():
@@ -82,22 +82,32 @@ def main():
     circuit = HartreeFock(problem.num_spatial_orbitals, problem.num_particles, mapper)
     expected = Statevector.from_instruction(circuit)
     circuit = circuit.decompose()
-    save_statevector(circuit)
-    execution = toolkit.simulator(args.engine, precision="double").run(circuit).result()
+    simulator = toolkit.simulator(args.engine, precision="double")
+    energy_circuit = circuit.copy()
+    save_expectation_value(energy_circuit, operator)
+    execution = simulator.run(energy_circuit, shots=1).result()
     execution_metadata = execution.results[0].metadata
     expected_device = "GPU" if args.engine == "cuda" else "CPU"
     if (
         execution_metadata.get("engine") != args.engine
         or execution_metadata.get("device") != expected_device
+        or execution_metadata.get("observable_device") != expected_device
+        or (expected_device == "GPU" and execution_metadata.get("host_state_transfers") != 0)
         or execution_metadata.get("platform_system") != platform.system()
         or execution_metadata.get("gate_count", 0) <= 0
     ):
         raise AssertionError(
             f"Missing local {args.engine} execution evidence: {execution_metadata}"
         )
-    vector = execution.get_statevector()
     nuclear = float(problem.hamiltonian.nuclear_repulsion_energy)
-    energy = float(vector.expectation_value(operator).real) + nuclear
+    energy = float(execution.data()["expectation_value"]) + nuclear
+    # A separate reference run explicitly requests the vector. It must not
+    # hide a host download on the energy-only path above.
+    save_statevector(circuit)
+    vector = simulator.run(circuit, shots=1).result().get_statevector()
+    host_energy = float(vector.expectation_value(operator).real) + nuclear
+    if abs(energy - host_energy) > 1e-9:
+        raise AssertionError(f"Direct and exported-state energies differ: {energy}, {host_energy}")
     reference = float(result.metadata["reference_energy"])
     if abs(energy - reference) > 1e-9 or abs(reference - (-1.116998996754004)) > 1e-8:
         raise AssertionError(f"H2 energy mismatch: York={energy}, PySCF={reference}")
@@ -118,6 +128,8 @@ def main():
         "num_spatial_orbitals": problem.num_spatial_orbitals,
         "reference_energy": reference,
         "simulated_energy": energy,
+        "exported_state_energy": host_energy,
+        "pauli_terms": len(operator),
         "error": abs(energy - reference),
         "execution": execution_metadata,
     }

@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qiskit-aer-york-compat"
-version = "0.3.0"
+version = "0.4.0"
 description = "Opt-in legacy qiskit_aer imports backed exclusively by the York runtime"
 requires-python = ">=3.10"
-dependencies = ["qiskit-aer-york-runtime==0.17.2.post2.dev2"]
+dependencies = ["qiskit-aer-york-runtime==0.17.2.post2.dev3"]
 license = "Apache-2.0"
 license-files = ["LICENSE.txt"]
 

@@ -3,9 +3,13 @@
 
 import numpy as np
 from collections import OrderedDict
+from threading import Lock
+
+from qiskit_aer_york_qiskit.readout import DeviceReadout, kernel_source
 
 KERNEL = r"""
 {extension}
+typedef {real} real_t;
 typedef {real}2 complex_t;
 __kernel void apply_matrix(__global const complex_t *input,
                            __global complex_t *output,
@@ -48,11 +52,29 @@ class OpenCLProvider:
     """Accelerator API 1 provider. Only GPU devices are exposed."""
 
     api_version = 1
+    york_mixed_state = True
 
     def __init__(self):
         import pyopencl
 
         self.cl = pyopencl
+        self._programs = {}
+        self._compile_lock = Lock()
+
+    def _program(self, device, precision):
+        """Share only immutable compiled code. Each live state owns its queue and kernels."""
+        key = (device.int_ptr, precision)
+        with self._compile_lock:
+            if key not in self._programs:
+                context = self.cl.Context([device])
+                double = precision == "double"
+                source = KERNEL.format(
+                    extension="#pragma OPENCL EXTENSION cl_khr_fp64 : enable" if double else "",
+                    real="double" if double else "float",
+                )
+                program = self.cl.Program(context, source + kernel_source("opencl")).build()
+                self._programs[key] = (context, program)
+            return self._programs[key]
 
     def _devices(self):
         devices = []
@@ -97,7 +119,7 @@ class OpenCLProvider:
             if not devices:
                 raise RuntimeError("Selected GPU lacks FP64; explicitly choose precision='single'")
         device_id, device = devices[0]
-        return _State(self.cl, device, self._info(device_id, device), num_qubits, precision)
+        return _State(self, device, self._info(device_id, device), num_qubits, precision)
 
 
 class OpenCLEngine:
@@ -111,11 +133,12 @@ class OpenCLEngine:
         return StatevectorBackend(OpenCLProvider(), engine="opencl", device="GPU", **options)
 
 
-class _State:
-    def __init__(self, cl, device, metadata, num_qubits, precision):
-        self.cl = cl
+class _State(DeviceReadout):
+    def __init__(self, provider, device, metadata, num_qubits, precision):
+        self.cl = cl = provider.cl
         self.metadata = metadata
         self.dtype = np.complex128 if precision == "double" else np.complex64
+        self.real_dtype = np.float64 if precision == "double" else np.float32
         self.size = 1 << num_qubits
         self._matrices = OrderedDict()
         self.metadata = dict(metadata, matrix_uploads=0, matrix_upload_hits=0)
@@ -123,21 +146,53 @@ class _State:
         if size_bytes > device.max_mem_alloc_size or 2 * size_bytes + 4112 > device.global_mem_size:
             raise MemoryError("Statevector exceeds selected GPU memory limits")
         self._cache_limit = min(32, max(1, (device.global_mem_size - 2 * size_bytes) // 4112))
-        self.context = cl.Context([device])
+        self.context, program = provider._program(device, precision)
         self.queue = cl.CommandQueue(self.context)
-        extension = "#pragma OPENCL EXTENSION cl_khr_fp64 : enable" if precision == "double" else ""
-        source = KERNEL.format(
-            extension=extension, real="double" if precision == "double" else "float"
-        )
-        program = cl.Program(self.context, source).build()
         self.kernel = cl.Kernel(program, "apply_matrix")
+        self._kernels = {
+            name: cl.Kernel(program, name)
+            for name in ("weights", "pauli_terms", "reduce_level", "draw_samples")
+        }
         flags = cl.mem_flags
-        initial = np.zeros(self.size, dtype=self.dtype)
-        initial[0] = 1
-        self.current = cl.Buffer(
-            self.context, flags.READ_WRITE | flags.COPY_HOST_PTR, hostbuf=initial
-        )
+        self.current = cl.Buffer(self.context, flags.READ_WRITE, size=size_bytes)
         self.spare = cl.Buffer(self.context, flags.READ_WRITE, size=size_bytes)
+        self.reset_zero()
+
+    def reset_zero(self):
+        self.cl.enqueue_fill_buffer(self.queue, self.current, self.dtype(0), 0, self.current.size)
+        self.cl.enqueue_fill_buffer(
+            self.queue, self.current, self.dtype(1), 0, np.dtype(self.dtype).itemsize
+        )
+
+    def _upload(self, host):
+        flags = self.cl.mem_flags
+        return self.cl.Buffer(self.context, flags.READ_ONLY | flags.COPY_HOST_PTR, hostbuf=host)
+
+    def _launch(self, name, size, *args):
+        self._kernels[name](self.queue, (size,), None, *args)
+
+    def _scalar(self):
+        value = np.empty(1, dtype=self.real_dtype)
+        self.cl.enqueue_copy(self.queue, value, self.spare, src_offset=value.itemsize).wait()
+        return float(value[0])
+
+    def _draw(self, n, draws):
+        cl = self.cl
+        flags = cl.mem_flags
+        source = cl.Buffer(self.context, flags.READ_ONLY | flags.COPY_HOST_PTR, hostbuf=draws)
+        samples = np.empty(len(draws), dtype=np.uint64)
+        target = cl.Buffer(self.context, flags.WRITE_ONLY, size=samples.nbytes)
+        self._launch(
+            "draw_samples",
+            len(draws),
+            self.spare,
+            source,
+            target,
+            np.uint64(n),
+            np.uint64(len(draws)),
+        )
+        cl.enqueue_copy(self.queue, samples, target).wait()
+        return samples
 
     def apply(self, matrix, qubits):
         cl = self.cl

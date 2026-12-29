@@ -46,10 +46,17 @@ native Aer bridge are independent wheels. GPU engines run **without installing
 the full Aer CPU bundle**. Windows x64 is the supported native target. GPU
 support depends on the selected runtime, hardware and driver.
 
+York 0.4 also runs mixed states, one- and two-qubit noise channels, reset,
+mid-circuit measurements and classical feedback without native Aer. Use
+`Simulator("density_matrix")` on CPU or select `method="density_matrix"`
+on the CUDA/OpenCL plugin. See [research examples](WINDOWS_NATIVE.md).
+The GPU builds probability trees, selects samples and reduces Pauli sums;
+the CPU supplies seeded uniforms, manages branches and formats results.
+
 See [package boundaries, installation and extension API](MODULAR_ARCHITECTURE.md)
 and [GPU runtime/hardware support](accelerators/README.md). The native plugin
 uses a separately selected C++ wheel; its methods are not yet individually
-distributed. Unsupported ideal-engine operations
+distributed. Unsupported independent-engine operations
 fail explicitly and do not select another engine automatically.
 
 Qiskit Nature data/mapping and PySCF calculation are separate optional plugins.

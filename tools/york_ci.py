@@ -189,6 +189,30 @@ def windows_regressions(output):
         raise RuntimeError(f"Windows regression coverage failed or incomplete: {evidence}")
 
 
+def research_passed(result):
+    """Check the mixed-state and feedback evidence independently of the job exit."""
+    check = result.get("checks", {}).get("york_research", {})
+    counts = check.get("counts", {})
+    details = check.get("metadata", {})
+    value = check.get("expectation")
+    return (
+        isinstance(counts, dict)
+        and set(counts) == {"00", "11"}
+        and all(type(n) is int and n > 0 for n in counts.values())
+        and sum(counts.values()) == 512
+        and abs(counts["11"] / 512 - 0.75) <= 0.1
+        and type(value) in (float, int)
+        and abs(value + 0.5) < 1e-10
+        and details.get("method") == "density_matrix"
+        and details.get("engine") == "density_matrix"
+        and details.get("branch_groups") == 2
+        and all(
+            details.get(name) == "CPU"
+            for name in ("device", "sampling_device", "observable_device")
+        )
+    )
+
+
 def windows_default_passed(result):
     """No Aer import owner or C++ runtime is allowed in the default environment."""
     versions = result.get("versions", {})
@@ -199,6 +223,7 @@ def windows_default_passed(result):
         and result.get("python", "").startswith("3.12.")
         and result.get("source_commit") == os.environ.get("GITHUB_SHA")
         and result.get("aer_mode") == "light"
+        and research_passed(result)
         and result.get("aer_packages") == []
         and not (
             {
@@ -241,6 +266,7 @@ def windows_algorithms_passed(result):
             )
         )
         and result.get("aer_mode") == "york"
+        and research_passed(result)
         and result.get("aer_packages") == ["qiskit-aer-york-compat", "qiskit-aer-york-runtime"]
         and "native_pyscf" in checks
         and algorithms.issubset(checks.get("york_statevector", {}))
@@ -454,7 +480,7 @@ def make_report(directory, needs, target="windows"):
     if default_verified:
         lines += [
             "",
-            "Windows default passed Bell, Grover, VQE and QAOA without any Aer or native runtime wheel.",
+            "Windows default passed Bell, Grover, VQE, QAOA, density-matrix damping, Pauli expectation and measurement feedback without an Aer or native runtime wheel.",
         ]
     if preset_verified:
         preset = algorithms[0]["versions"]

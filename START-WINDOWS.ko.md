@@ -1,4 +1,4 @@
-# York 0.3 — Windows에서 시작하기
+# York 0.4 — Windows에서 시작하기
 
 Windows x64용 Python 3.12가 필요합니다. WSL, Visual Studio, IBM 계정은
 필요하지 않습니다. York wheel 11개는 압축 파일에 들어 있으며 Qiskit 등
@@ -17,7 +17,8 @@ py -3.12 -I tools/york_windows.py install
 ```
 
 기본 설치는 공식 Aer 없이 York CPU 상태벡터 엔진으로 Bell, Grover,
-VQE, QAOA를 확인합니다. 설치가 성공하면 IDE에서
+VQE, QAOA를 확인하고 독립 밀도행렬·감쇠·관측값·측정 피드백을 검사합니다.
+설치가 성공하면 IDE에서
 `.venv-windows\Scripts\python.exe`를 선택하세요. 소스 폴더에서 직접
 노트북을 열면 설치된 패키지 대신 소스가 우선될 수 있습니다.
 
@@ -36,7 +37,7 @@ py -3.12 -I tools/york_windows.py install --venv env-cuda --features algorithms 
 # OpenCL GPU
 py -3.12 -I tools/york_windows.py install --venv env-opencl --features algorithms opencl --output artifacts/opencl.json
 
-# 노이즈·밀도행렬·동적 회로용 C++ CPU 엔진
+# 기존 Aer의 전체 C++ CPU 엔진이 추가로 필요한 경우
 py -3.12 -I tools/york_windows.py install --native --venv env-native --output artifacts/native.json
 
 # 기존 qiskit_aer 스크립트와 IBM Runtime 로컬 모드
@@ -46,8 +47,36 @@ py -3.12 -I tools/york_windows.py install --compat --venv env-compat --features 
 `from qiskit_aer_york import Simulator`로 시작합니다. 기본은 `Simulator()`,
 전체 엔진은 `Simulator("native-aer")`, NVIDIA는 `Simulator("cuda")`,
 Intel 내장 GPU는 `Simulator("opencl", precision="single", engine_options={"vendor":"intel"})`을
-사용합니다. GPU 드라이버는 별도이며 게이트 연산은 GPU, 샷 샘플링과 관측값은
-CPU에서 처리합니다. 미지원 동작을 CPU 엔진으로 자동 전환하지 않습니다.
+사용합니다. GPU 드라이버는 별도입니다. 게이트 연산, 표본 선택과 Pauli 기대값
+합산은 GPU가 맡습니다. 시드 난수 생성, 고전 비트 정리와 분기 제어는 CPU가
+맡습니다. 미지원 동작을 CPU 엔진으로 자동 전환하지 않습니다.
+
+## 3. 독립 엔진으로 혼합 상태와 피드백 실행
+
+```python
+from qiskit import QuantumCircuit
+from qiskit_aer_york import Simulator
+from qiskit_aer_york_qiskit import save_expectation_value
+from qiskit_aer_york_qiskit.noise import NoiseModel, amplitude_damping_error
+
+noise = NoiseModel()
+noise.add_quantum_error(amplitude_damping_error(0.25), "x", [0])
+q = QuantumCircuit(2, 2)
+q.x(0)
+save_expectation_value(q, "Z", [0])
+q.measure(0, 0)
+with q.if_test((q.clbits[0], True)):
+    q.x(1)
+q.measure(1, 1)
+sim = Simulator("density_matrix")  # NVIDIA: Simulator("cuda", method="density_matrix")
+r = sim.run(q, noise_model=noise, shots=1024, seed_simulator=91).result()
+print(r.data()["expectation_value"], r.get_counts())
+```
+
+기대값은 −0.5이고, 측정 결과는 00과 11입니다. 전체 밀도행렬 저장에는 메모리가
+많이 필요하므로 에너지만 필요하면 기대값만 요청하세요. 장치 검증은
+`python -I tools/york_research_smoke.py --engine cuda --vendor nvidia --output cuda.json`처럼
+설치한 환경의 Python으로 실행합니다. 기본 CPU는 장치 옵션을 생략하세요.
 
 기존 `from qiskit_aer import AerSimulator`는 `--compat`를 선택하세요.
 비교용 공식 Aer는 `--upstream`으로 별도 환경에 설치하세요.

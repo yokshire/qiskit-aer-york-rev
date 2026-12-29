@@ -1,6 +1,6 @@
 # GPU engines in the modular York simulator
 
-Version 0.3.0 GPU wheels depend on the lightweight core and optional Qiskit
+Version 0.4.0 GPU wheels depend on the lightweight core and optional Qiskit
 integration. They no longer require the full `qiskit-aer-york-rev` CPU bundle.
 See [modular installation and API](../MODULAR_ARCHITECTURE.md).
 
@@ -90,6 +90,8 @@ Aer SamplerV2/EstimatorV2 accept these selectors in `options['backend_options']`
 | OpenCL | AMD | Driver-supported Windows/Linux | Implementation present; hardware validation outstanding |
 | OpenCL | Other GPUs/macOS | Driver/runtime dependent | Not claimed as GPU-validated |
 
+The table describes the original accelerator checks, not coverage of new mixed-state features. York 0.4 targets native Windows only.
+
 Hardware checks compare ten random circuits against an independent Qiskit
 Statevector reference, exercise nonconsecutive/reversed target qubits and global
 phase, sampling, deterministic seeds, parameter batches, both Aer V2 primitives,
@@ -112,23 +114,39 @@ These checks fail for a missing GPU, wrong vendor, bad results, or SDK mismatch.
 They never substitute CPU execution. A driver without FP64 must be explicitly
 used with `precision='single'`; `double` fails rather than silently losing precision.
 
-## Current feature boundary
+## Mixed states and device readout
 
-This is an initial portable GPU statevector engine, not feature/performance
-parity with the optimized native Aer controller. GPU kernels apply ideal unitary
-gates with up to four target qubits in Qiskit's little-endian qubit order; larger
-unitaries should be transpiled to `['u', 'cx']`. Terminal measurement mappings,
-multiple classical registers, list-of-circuit execution, parameter batches,
-global phase, `save_statevector` and averaged `save_expval` are supported.
-Saved observables and terminal shot sampling run on the **host** and are recorded
-as such. The statevector remains on the GPU during gate evolution.
+The first-party CuPy and OpenCL engines support ideal statevectors, density
+matrices, one- and two-qubit channels and measurement feedback. See the
+[execution contract and limits](../MODULAR_ARCHITECTURE.md). This is not a
+CUDA build of the C++ simulator. There is no implicit CPU engine fallback.
 
-Noise, reset, initialize, intermediate measurements, classical control flow,
-conditional/per-shot saves, density matrices, tensor networks, MPI/multiple GPUs,
-and native Aer-specific optimization options are rejected. Use default CPU Aer
-for those features. No automatic CPU fallback or performance improvement is
-claimed. `max_memory_mb` and device allocation limits bound state storage; host
-sampling also needs memory for a copy of the statevector.
+The spare complex gate buffer doubles as a tree of real partial sums. GPU
+kernels compute Born probabilities (the diagonal for density matrices),
+select basis samples by inverse CDF and reduce Pauli observables, with up to
+64 terms in each tile. Only sample indices, normalization scalars or expectation
+values are needed on the host. Explicit vector or density saves request a full
+copy. Seeded NumPy uniforms, classical register mapping, readout errors, branch
+control and histogram formatting remain on the host. A shot-based SDK primitive
+can also postprocess counts on the host; use `save_expectation_value` for the
+direct Pauli path. Unused metadata fields can be null rather than indicating
+a device that did not run.
+
+On Windows with a selected GPU plugin and no native package:
+
+```powershell
+python -I tools/york_research_smoke.py --engine cuda --vendor nvidia --output artifacts/mixed-cuda.json
+python -I tools/york_research_smoke.py --engine opencl --vendor nvidia --output artifacts/mixed-opencl.json
+python -I tools/york_research_smoke.py --engine opencl --vendor intel --precision single --output artifacts/mixed-intel.json
+```
+
+Add `--legacy` when testing through the optional Aer facade with the
+matching GPU feature. The test requires explicit on-device sampling and
+observables, no full state export in the observable-only job, and correct
+values. A second job requests the full state for comparison. The OpenCL
+provider caches programs by device and precision, not queues or mutable
+kernel arguments. Neither AMD hardware nor other operating systems are
+certified by the Windows checks.
 
 ## Implementing another plugin
 

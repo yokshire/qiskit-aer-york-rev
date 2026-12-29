@@ -12,14 +12,14 @@ It does not replace or close upstream PRs #2458 and #2459 in
 - Bootstrap source: upstream commit `755381a015037c66af3e3d0cc54ff1a56dbe7ace`.
 - Integrated patches: the CUDA/C++ compiler-selection fix and local-wheel
   `$ORIGIN` RPATH fix, including both verification tools and release notes.
-- York module train: **0.3.0** (plugin API 1). The default Windows preset
+- York module train: **0.4.0** (plugin API 1). The default Windows preset
   installs `qiskit-aer-york-core`, the Qiskit integration and CPU statevector.
-- Native implementation: `qiskit-aer-york-runtime` 0.17.2.post2.dev2. Its
+- Native implementation: `qiskit-aer-york-runtime` 0.17.2.post2.dev3. Its
   historical version identifies the bundled Aer implementation, not York's
   plugin API or the version of the Qiskit SDK.
-- Optional legacy import layer: `qiskit-aer-york-compat` 0.3.0. It requires
+- Optional legacy import layer: `qiskit-aer-york-compat` 0.4.0. It requires
   the exact native build, and owns `qiskit_aer` instead of the runtime.
-- GPU plugin wheels: 0.3.0; depend on the core and optional Qiskit integration,
+- GPU plugin wheels: 0.4.0; depend on the core and optional Qiskit integration,
   not the full native bundle. See [modular architecture](MODULAR_ARCHITECTURE.md).
 - Optional plugins: `qiskit-aer-york-opencl` and `qiskit-aer-york-cupy`, using
   separate `qiskit_aer_york_*` namespaces. They run independently of the native CPU bundle and can coexist with it.
@@ -40,7 +40,7 @@ deterministic testing/reporting, **not** an AI code review.
 
 York controls its own version line. During 0.x, patch updates retain the
 declared API and compatible first-party modules require the same minor line
-(`>=0.3,<0.4`). Change the train for incompatible packaging changes. Increment
+(`>=0.4,<0.5`). Change the train for incompatible packaging changes. Increment
 the integer plugin API only for a breaking factory/protocol change. Retain
 the legacy entry points when migrating clients. The Windows preset deliberately
 uses an **exact** tested set, not every combination allowed by those ranges.
@@ -165,8 +165,9 @@ Windows checks do not depend on a local scheduler, WSL, or a cloud QPU.
 The new [accelerator plugins](accelerators/README.md) add native Windows GPU
 execution to the CPU base and a common vendor-neutral OpenCL path. CUDA and
 ROCm/HIP have separate entry points. CUDA requires a CUDA CuPy build, ROCm
-requires a HIP CuPy build, and Intel uses OpenCL. API 1 supports ideal
-statevector circuits, terminal measurements, and supported save instructions.
+requires a HIP CuPy build, and Intel uses OpenCL. API 1 keeps the original
+statevector contract. The York 0.4 providers also implement density matrices,
+noise, dynamic circuits and on-device sampling and expectation values.
 Hosted CI builds both plugin wheels and runs contract tests against the built
 CPU package on Windows x64. Those tests do not exercise physical GPUs.
 

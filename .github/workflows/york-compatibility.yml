@@ -75,9 +75,9 @@ jobs:
         run: black --check --target-version py310 tools/york_ci.py tools/york_smoke.py tools/york_build.py tools/york_plugin_ci.py tools/york_accelerator_smoke.py tools/york_modular_ci.py tools/york_modular_gpu_smoke.py tools/york_nature_smoke.py tools/york_data_benchmark.py tools/york_tests qiskit_aer/accelerators core data integrations drivers engines accelerators test/modular test/accelerators
       - name: Check Windows environment tool
         run: |
-          ruff check --select E9,F63,F7,F82 tools/york_windows.py compat/src test/york test/york_runtime test/york_compat
+          ruff check --select E9,F63,F7,F82 tools/york_windows.py tools/york_research_smoke.py compat/src test/york test/york_runtime test/york_compat
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          black --check --target-version py310 tools/york_windows.py compat/src test/york test/york_runtime test/york_compat
+          black --check --target-version py310 tools/york_windows.py tools/york_research_smoke.py compat/src test/york test/york_runtime test/york_compat
       - name: Automation regression tests
         run: python -m unittest discover -s tools/york_tests -v
 
@@ -228,10 +228,12 @@ jobs:
           python -I tools/york_windows.py manifest --wheel-dir artifacts/wheels
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Path artifacts/tools,artifacts/accelerators | Out-Null
-          Copy-Item -LiteralPath tools/york_windows.py,tools/york_modular_gpu_smoke.py,tools/york_accelerator_smoke.py,tools/york_nature_smoke.py -Destination artifacts/tools
+          Copy-Item -LiteralPath tools/york_windows.py,tools/york_modular_gpu_smoke.py,tools/york_accelerator_smoke.py,tools/york_nature_smoke.py,tools/york_research_smoke.py -Destination artifacts/tools
           Copy-Item -LiteralPath LICENSE.txt,WINDOWS_NATIVE.md,YORK_REVISION.md,MODULAR_ARCHITECTURE.md,START-WINDOWS.ko.md,NATURE_COMPATIBILITY.md,DATA_FLOW.md -Destination artifacts
           Copy-Item -LiteralPath accelerators/README.md -Destination artifacts/accelerators
           python -I artifacts/tools/york_windows.py install --venv artifacts/default-env --output artifacts/windows-default.json
+      - name: Exercise independent mixed states, sampling and classical feedback
+        run: .\artifacts\default-env\Scripts\python.exe -I artifacts/tools/york_research_smoke.py --output artifacts/windows-research.json
       - name: Verify native Windows algorithm workflows with the legacy facade
         run: python -I artifacts/tools/york_windows.py install --compat --venv artifacts/compat-env --features algorithms ml chemistry runtime sqd --output artifacts/windows-native.json
       - name: Check native regressions on the installed Windows wheel
@@ -247,6 +249,7 @@ jobs:
           name: york-windows-native
           path: |
             artifacts/windows-default.json
+            artifacts/windows-research.json
             artifacts/windows-native.json
             artifacts/wheels/*.whl
             artifacts/wheels/york-manifest.json

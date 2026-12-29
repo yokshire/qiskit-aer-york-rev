@@ -884,7 +884,11 @@ class AerSimulator(AerBackend):
     def available_methods(self):
         """Return the available simulation methods."""
         if getattr(self.options, "accelerator", None):
-            return ["automatic", "statevector"]
+            methods = ["automatic", "statevector"]
+            # York's first-party API-1 providers support paired ket/bra evolution.
+            if self.options.accelerator in ("cuda", "opencl", "rocm"):
+                methods.append("density_matrix")
+            return methods
         return copy.copy(self._AVAILABLE_METHODS)
 
     def available_devices(self):

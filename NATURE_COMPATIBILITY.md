@@ -105,21 +105,22 @@ arbitrary external Python environment.
 from qiskit_nature.second_q.circuit.library import HartreeFock
 from qiskit_nature.second_q.mappers import JordanWignerMapper
 from qiskit_aer_york import Simulator
-from qiskit_aer_york_qiskit import save_statevector
+from qiskit_aer_york_qiskit import save_expectation_value
 
 mapper = JordanWignerMapper()
 operator = nature.qubit_operator(problem, mapper)
 circuit = HartreeFock(problem.num_spatial_orbitals, problem.num_particles, mapper).decompose()
-save_statevector(circuit)
+save_expectation_value(circuit, operator)
 result = Simulator("statevector").run(circuit).result()
-energy = result.get_statevector().expectation_value(operator).real
+energy = result.data()["expectation_value"]
 total_energy = energy + problem.hamiltonian.nuclear_repulsion_energy
 ```
 
 This evaluates the Hartree-Fock reference state, not a correlated ground state.
 `nature.estimator(simulator, **options)` also provides BackendEstimatorV2, with
 sampling uncertainty, for quantum algorithms. GPU engines use the same facade
-after explicit installation.
+after explicit installation. Select `Simulator("cuda")` for a direct GPU Pauli
+reduction. This does not move PySCF itself to the GPU.
 
 ## Validation and boundaries
 
@@ -129,7 +130,9 @@ vacuum/one-electron/two-electron energies and test lazy discovery and worker err
 
 `tools/york_nature_smoke.py` performs a real H2 STO-3G worker calculation, reads
 binary integrals locally, compares their Hamiltonian with FCIDump, and compares
-York's circuit energy to PySCF's RHF energy. It also checks ROHF spin/energy on H.
+York's direct circuit energy to both a separate exported-state reference and
+PySCF's RHF energy. CUDA also requires zero full-state downloads during the
+energy-only job. The probe checks ROHF spin/energy on H.
 Local Windows-to-WSL testing with PySCF 2.14.0 yielded identical
 `-1.116998996754004` Hartree values while PySCF was absent from Windows.
 The Windows report requires the controller and the native worker to both run on
