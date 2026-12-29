@@ -69,6 +69,7 @@ class SDKSelectionTests(unittest.TestCase):
             ),
             get_default_memory_pool=lambda: SimpleNamespace(free_bytes=lambda: 8192),
             asarray=lambda array: array,
+            zeros=np.zeros,
             empty_like=np.empty_like,
             RawKernel=lambda *args: None,
         )

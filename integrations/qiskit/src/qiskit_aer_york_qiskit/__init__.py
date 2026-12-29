@@ -4,7 +4,16 @@
 from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 
-from qiskit.circuit import Instruction, Measure, Parameter
+from qiskit.circuit import (
+    ForLoopOp,
+    IfElseOp,
+    Instruction,
+    Measure,
+    Parameter,
+    Reset,
+    SwitchCaseOp,
+    WhileLoopOp,
+)
 from qiskit.circuit.library import CXGate, UGate
 from qiskit.providers import BackendV2, JobV1, JobStatus, Options
 from qiskit.transpiler import Target
@@ -45,7 +54,7 @@ class SimulationJob(JobV1):
 
 
 class StatevectorBackend(BackendV2):
-    """Ideal statevector BackendV2; the injected provider performs gate evolution."""
+    """York BackendV2. The selected provider owns all state evolution."""
 
     def __init__(self, provider, *, engine, device, **options):
         super().__init__(name=f"york_{engine}", backend_version=version("qiskit-aer-york-qiskit"))
@@ -58,12 +67,20 @@ class StatevectorBackend(BackendV2):
         )
         self._target.add_instruction(CXGate(), name="cx")
         self._target.add_instruction(Measure(), name="measure")
+        self._target.add_instruction(Reset(), name="reset")
+        for op, name in (
+            (IfElseOp, "if_else"),
+            (WhileLoopOp, "while_loop"),
+            (ForLoopOp, "for_loop"),
+            (SwitchCaseOp, "switch_case"),
+        ):
+            self._target.add_instruction(op, name=name)
         self.set_options(**options)
 
     @classmethod
     def _default_options(cls):
         return Options(
-            method="statevector",
+            method="automatic",
             precision="double",
             shots=1024,
             memory=False,
@@ -71,6 +88,7 @@ class StatevectorBackend(BackendV2):
             executor=None,
             noise_model=None,
             max_memory_mb=1024,
+            max_control_flow_steps=10000,
             engine_options=None,
         )
 
@@ -87,6 +105,8 @@ class StatevectorBackend(BackendV2):
 
         merged = dict(self.options)
         merged.update(options)
+        if self.engine == "density_matrix" and merged["method"] != "density_matrix":
+            raise SimulationError("Do not override the density_matrix engine's method")
         return submit_job(self, circuits, parameter_binds, merged)
 
 
@@ -116,4 +136,34 @@ def save_statevector(circuit, label="statevector"):
     instruction._subtype = "single"
     instruction._directive = True
     circuit.append(instruction, circuit.qubits)
+    return circuit
+
+
+def save_density_matrix(circuit, label="density_matrix"):
+    """Save the full density matrix, averaged over measured branches."""
+    instruction = Instruction("save_density_matrix", circuit.num_qubits, 0, [], label=label)
+    instruction._subtype = "average"
+    instruction._directive = True
+    circuit.append(instruction, circuit.qubits)
+    return circuit
+
+
+def save_expectation_value(circuit, operator, qubits=None, label="expectation_value"):
+    """Save a Hermitian Pauli sum on ordered targets without importing Aer."""
+    import numpy as np
+    from qiskit.quantum_info import SparsePauliOp
+
+    observable = SparsePauliOp(operator).simplify(atol=0, rtol=0)
+    wires = circuit.qubits if qubits is None else list(qubits)
+    if len(wires) != observable.num_qubits:
+        raise ValueError("Pauli width must match the selected targets")
+    terms = []
+    for pauli, coefficient in observable.label_iter():
+        if not np.isfinite(coefficient) or abs(coefficient.imag) > 1e-12:
+            raise ValueError("The observable must be finite and Hermitian")
+        terms.append((pauli, (float(coefficient.real), 0.0)))
+    instruction = Instruction("save_expval", len(wires), 0, terms, label=label)
+    instruction._subtype = "average"
+    instruction._directive = True
+    circuit.append(instruction, wires)
     return circuit

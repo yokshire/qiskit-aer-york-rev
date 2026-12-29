@@ -1,7 +1,37 @@
 {
   "api_version": 1,
   "engine": {
-    "cuda": ["gpu", "cuda", "statevector", "terminal-measurement", "fp32", "device-dependent-fp64"],
-    "rocm": ["gpu", "hip", "statevector", "terminal-measurement", "fp32", "device-dependent-fp64"]
+    "cuda": [
+      "gpu",
+      "cuda",
+      "statevector",
+      "density-matrix",
+      "noise",
+      "terminal-measurement",
+      "mid-circuit-measurement",
+      "reset",
+      "control-flow",
+      "pauli-expectation",
+      "gpu-sampling",
+      "gpu-expectation",
+      "fp32",
+      "device-dependent-fp64"
+    ],
+    "rocm": [
+      "gpu",
+      "hip",
+      "statevector",
+      "density-matrix",
+      "noise",
+      "terminal-measurement",
+      "mid-circuit-measurement",
+      "reset",
+      "control-flow",
+      "pauli-expectation",
+      "gpu-sampling",
+      "gpu-expectation",
+      "fp32",
+      "device-dependent-fp64"
+    ]
   }
 }

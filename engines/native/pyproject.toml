@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qiskit-aer-york-native"
-version = "0.3.0"
+version = "0.4.0"
 description = "Explicit opt-in bridge to the full York Aer native engine bundle"
 requires-python = ">=3.10"
-dependencies = ["qiskit-aer-york-core>=0.3,<0.4"]
+dependencies = ["qiskit-aer-york-core>=0.4,<0.5"]
 license = "Apache-2.0"
 license-files = ["LICENSE.txt"]
 

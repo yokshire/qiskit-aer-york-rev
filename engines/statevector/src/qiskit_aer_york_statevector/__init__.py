@@ -6,6 +6,7 @@ import numpy as np
 
 class StatevectorEngine:
     api_version = 1
+    york_mixed_state = True
 
     def create_backend(self, **options):
         from qiskit_aer_york_qiskit import StatevectorBackend
@@ -30,6 +31,10 @@ class _State:
         self.current = np.zeros(1 << num_qubits, dtype=self.dtype)
         self.current[0] = 1
 
+    def reset_zero(self):
+        self.current.fill(0)
+        self.current[0] = 1
+
     def apply(self, matrix, qubits):
         # Last tensor axis is bit 0; the first target is the local least significant bit.
         targets = [self.num_qubits - 1 - qubit for qubit in reversed(qubits)]
@@ -46,3 +51,15 @@ class _State:
 
     def finish(self):
         pass
+
+
+class DensityMatrixEngine(StatevectorEngine):
+    """Use the same vectorized linear algebra with a doubled qubit layout."""
+
+    def create_backend(self, **options):
+        from qiskit_aer_york_qiskit import StatevectorBackend
+
+        if options.get("method", "density_matrix") not in ("automatic", "density_matrix"):
+            raise ValueError("The density_matrix engine requires method='density_matrix'")
+        options["method"] = "density_matrix"
+        return StatevectorBackend(self, engine="density_matrix", device="CPU", **options)

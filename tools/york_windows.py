@@ -16,8 +16,8 @@ import venv
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-YORK_VERSION = "0.3.0"
-NATIVE_VERSION = "0.17.2.post2.dev2"
+YORK_VERSION = "0.4.0"
+NATIVE_VERSION = "0.17.2.post2.dev3"
 PREFIX = "qiskit-aer-york-"
 PROJECTS = {
     "core": "core",
@@ -139,7 +139,7 @@ def plan(args):
                     raise ValueError("A standalone York wheel already owns qiskit_aer")
                 backend = "york"
                 version = wheel.name.split("-")[1]
-                if version not in {"0.17.2.post2.dev0", NATIVE_VERSION}:
+                if version not in {"0.17.2.post2.dev0", "0.17.2.post2.dev2", NATIVE_VERSION}:
                     raise ValueError("Unsupported standalone York CPU version")
                 wheel_record(wheel, LEGACY, version)
             else:
@@ -327,6 +327,45 @@ def check_layout(mode, versions):
     return sorted(installed)
 
 
+def check_research(simulator, expected):
+    """Use only independent APIs, even when the optional facade is installed."""
+    from qiskit import QuantumCircuit
+    from qiskit_aer_york_qiskit import save_expectation_value
+    from qiskit_aer_york_qiskit.noise import NoiseModel, amplitude_damping_error
+
+    q = QuantumCircuit(2, 2)
+    q.x(0)
+    save_expectation_value(q, "Z", [0])
+    q.measure(0, 0)
+    with q.if_test((q.clbits[0], True)):
+        q.x(1)
+    q.reset(0)
+    q.measure(1, 1)
+    noise = NoiseModel()
+    noise.add_quantum_error(amplitude_damping_error(0.25), "x", [0])
+    result = simulator.run(q, shots=512, seed_simulator=91, noise_model=noise).result()
+    details = result.results[0].metadata
+    counts = result.get_counts()
+    value = result.data()["expectation_value"]
+    if (
+        not result.success
+        or set(counts) != {"00", "11"}
+        or sum(counts.values()) != 512
+        or abs(counts["11"] / 512 - 0.75) > 0.1
+        or abs(value + 0.5) > 1e-5
+        or details["method"] != "density_matrix"
+        or details["branch_groups"] != 2
+        or any(
+            details[key] != expected for key in ("device", "sampling_device", "observable_device")
+        )
+        or (expected == "GPU" and details["host_state_transfers"] != 0)
+    ):
+        raise RuntimeError(
+            f"York density/noise/feedback check failed: {counts}, {value}, {details}"
+        )
+    return {"counts": counts, "expectation": value, "metadata": details}
+
+
 def check(args):
     import numpy as np
     from qiskit_aer_york import Simulator, Toolkit
@@ -357,6 +396,7 @@ def check(args):
     }
     checks = report["checks"]
     checks["york_statevector"] = check_backend(Simulator().backend, args.features)
+    checks["york_research"] = check_research(Simulator("density_matrix"), "CPU")
     for feature, engine in (("cuda12", "cuda"), ("opencl", "opencl")):
         if feature in args.features:
             from qiskit import QuantumCircuit
@@ -373,13 +413,19 @@ def check(args):
             device = result.results[0].metadata
             counts = result.get_counts()
             if (
-                device.get("device") != "GPU"
+                device.get("sampling_device") != "GPU"
+                or device.get("host_state_transfers") != 0
+                or device.get("device") != "GPU"
                 or device.get("gate_count") != 2
                 or set(counts) != {"00", "11"}
                 or sum(counts.values()) != 128
             ):
                 raise RuntimeError(f"{engine} GPU check failed: {device}, {counts}")
-            checks[engine] = {"bell": counts, "metadata": device}
+            checks[engine] = {
+                "bell": counts,
+                "metadata": device,
+                "research": check_research(Simulator(engine, precision="single"), "GPU"),
+            }
     if args.aer in ("native", "york"):
         backend = Simulator("native-aer").backend
         if args.aer == "york":

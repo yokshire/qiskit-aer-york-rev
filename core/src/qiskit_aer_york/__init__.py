@@ -16,6 +16,7 @@ GROUPS = {
 INSTALL_HINTS = {
     "data": "qiskit-aer-york-core[data]",
     "statevector": "qiskit-aer-york-core[statevector]",
+    "density_matrix": "qiskit-aer-york-core[statevector]",
     "native-aer": "qiskit-aer-york-core[native]",
     "opencl": "qiskit-aer-york-core[opencl]",
     "cuda": "qiskit-aer-york-core[cuda12]",

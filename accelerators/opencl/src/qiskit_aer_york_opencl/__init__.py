@@ -4,8 +4,11 @@
 import numpy as np
 from collections import OrderedDict
 
+from qiskit_aer_york_qiskit.readout import DeviceReadout, kernel_source
+
 KERNEL = r"""
 {extension}
+typedef {real} real_t;
 typedef {real}2 complex_t;
 __kernel void apply_matrix(__global const complex_t *input,
                            __global complex_t *output,
@@ -48,6 +51,7 @@ class OpenCLProvider:
     """Accelerator API 1 provider. Only GPU devices are exposed."""
 
     api_version = 1
+    york_mixed_state = True
 
     def __init__(self):
         import pyopencl
@@ -111,11 +115,12 @@ class OpenCLEngine:
         return StatevectorBackend(OpenCLProvider(), engine="opencl", device="GPU", **options)
 
 
-class _State:
+class _State(DeviceReadout):
     def __init__(self, cl, device, metadata, num_qubits, precision):
         self.cl = cl
         self.metadata = metadata
         self.dtype = np.complex128 if precision == "double" else np.complex64
+        self.real_dtype = np.float64 if precision == "double" else np.float32
         self.size = 1 << num_qubits
         self._matrices = OrderedDict()
         self.metadata = dict(metadata, matrix_uploads=0, matrix_upload_hits=0)
@@ -129,15 +134,48 @@ class _State:
         source = KERNEL.format(
             extension=extension, real="double" if precision == "double" else "float"
         )
-        program = cl.Program(self.context, source).build()
+        program = cl.Program(self.context, source + kernel_source("opencl")).build()
         self.kernel = cl.Kernel(program, "apply_matrix")
+        self._kernels = {
+            name: cl.Kernel(program, name)
+            for name in ("weights", "pauli_terms", "reduce_level", "draw_samples")
+        }
         flags = cl.mem_flags
-        initial = np.zeros(self.size, dtype=self.dtype)
-        initial[0] = 1
-        self.current = cl.Buffer(
-            self.context, flags.READ_WRITE | flags.COPY_HOST_PTR, hostbuf=initial
-        )
+        self.current = cl.Buffer(self.context, flags.READ_WRITE, size=size_bytes)
         self.spare = cl.Buffer(self.context, flags.READ_WRITE, size=size_bytes)
+        self.reset_zero()
+
+    def reset_zero(self):
+        self.cl.enqueue_fill_buffer(self.queue, self.current, self.dtype(0), 0, self.current.size)
+        self.cl.enqueue_fill_buffer(
+            self.queue, self.current, self.dtype(1), 0, np.dtype(self.dtype).itemsize
+        )
+
+    def _launch(self, name, size, *args):
+        self._kernels[name](self.queue, (size,), None, *args)
+
+    def _scalar(self):
+        value = np.empty(1, dtype=self.real_dtype)
+        self.cl.enqueue_copy(self.queue, value, self.spare, src_offset=value.itemsize).wait()
+        return float(value[0])
+
+    def _draw(self, n, draws):
+        cl = self.cl
+        flags = cl.mem_flags
+        source = cl.Buffer(self.context, flags.READ_ONLY | flags.COPY_HOST_PTR, hostbuf=draws)
+        samples = np.empty(len(draws), dtype=np.uint64)
+        target = cl.Buffer(self.context, flags.WRITE_ONLY, size=samples.nbytes)
+        self._launch(
+            "draw_samples",
+            len(draws),
+            self.spare,
+            source,
+            target,
+            np.uint64(n),
+            np.uint64(len(draws)),
+        )
+        cl.enqueue_copy(self.queue, samples, target).wait()
+        return samples
 
     def apply(self, matrix, qubits):
         cl = self.cl

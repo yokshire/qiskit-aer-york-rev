@@ -1,6 +1,30 @@
 {
   "api_version": 1,
   "engine": {
-    "statevector": ["cpu", "statevector", "terminal-measurement", "fp32", "fp64"]
+    "statevector": [
+      "cpu",
+      "statevector",
+      "density-matrix",
+      "noise",
+      "terminal-measurement",
+      "mid-circuit-measurement",
+      "reset",
+      "control-flow",
+      "pauli-expectation",
+      "fp32",
+      "fp64"
+    ],
+    "density_matrix": [
+      "cpu",
+      "density-matrix",
+      "noise",
+      "terminal-measurement",
+      "mid-circuit-measurement",
+      "reset",
+      "control-flow",
+      "pauli-expectation",
+      "fp32",
+      "fp64"
+    ]
   }
 }

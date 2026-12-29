@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qiskit-aer-york-nature"
-version = "0.3.0"
+version = "0.4.0"
 description = "Optional driver-independent Qiskit Nature integration for York"
 requires-python = ">=3.10"
-dependencies = ["qiskit-aer-york-core>=0.3,<0.4", "qiskit-aer-york-data>=0.3,<0.4", "qiskit-aer-york-qiskit>=0.3,<0.4", "qiskit-nature>=0.8,<0.9"]
+dependencies = ["qiskit-aer-york-core>=0.4,<0.5", "qiskit-aer-york-data>=0.4,<0.5", "qiskit-aer-york-qiskit>=0.4,<0.5", "qiskit-nature>=0.8,<0.9"]
 license = "Apache-2.0"
 license-files = ["LICENSE.txt"]
 
