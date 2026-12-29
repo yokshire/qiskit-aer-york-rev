@@ -16,11 +16,13 @@ from copy import deepcopy
 from ddt import ddt
 import numpy as np
 from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister
+from qiskit.circuit import Instruction
 from qiskit.circuit.gate import Gate
 from qiskit.circuit.library.standard_gates import HGate, XGate, ZGate
 from qiskit.quantum_info import Statevector
 
 from test.terra.backends.simulator_test_case import SimulatorTestCase, supported_methods
+from qiskit_aer import AerError
 from qiskit_aer.backends import StatevectorSimulator
 
 
@@ -236,8 +238,15 @@ class TestVariousCircuit(SimulatorTestCase):
             self.assertEqual(sum([result.get_counts()[key] for key in result.get_counts()]), shots)
 
     def test_invalid_parameters(self):
-        """Test gates with invalid parameter length."""
+        """York: exercise the native parameter check with an opaque instruction."""
+        circuit = QuantumCircuit(1)
+        circuit.append(Instruction("p", 1, 0, []), [0])
+        circuit.measure_all()
+        with self.assertRaisesRegex(ValueError, '"params" is incorrect length'):
+            self.backend().run(circuit).result()
 
+    def test_custom_phase_name_requires_decomposition(self):
+        """York: a user-defined gate is not a malformed standard phase gate."""
         backend = self.backend()
 
         class Custom(Gate):
@@ -254,11 +263,8 @@ class TestVariousCircuit(SimulatorTestCase):
         qc.append(Custom(), [0])
         qc.measure_all()
 
-        try:
+        with self.assertRaisesRegex(AerError, "decompose"):
             backend.run(qc).result()
-            self.fail("do not reach here")
-        except Exception as e:
-            self.assertTrue('"params" is incorrect length' in repr(e))
 
     def test_controlled_gates(self):
         """Test gates with control qubits"""

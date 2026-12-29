@@ -9,6 +9,22 @@ import unittest
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_typed_condition_without_legacy_import(self):
+        self.assertIsNone(importlib.util.find_spec("qiskit_aer"))
+        from qiskit_aer_york_runtime.backends.controller_wrappers import (
+            AerBool,
+            AerCast,
+            AerUint,
+            AerVar,
+        )
+
+        variable = AerVar(AerUint(33), list(range(33)))
+        high = "1" + "0" * 32
+        self.assertEqual(variable.eval_uint(high), 1 << 32)
+        self.assertTrue(AerCast(AerBool(), variable).eval_bool(high))
+        self.assertFalse(AerCast(AerBool(), variable).eval_bool("0" * 33))
+        self.assertNotIn("qiskit_aer", sys.modules)
+
     def test_native_noise_and_headers_without_aer(self):
         self.assertIsNone(importlib.util.find_spec("qiskit_aer"))
         from qiskit import QuantumCircuit

@@ -21,7 +21,7 @@ class TestInstructionIdentity(unittest.TestCase):
                 definition.x(0)
                 self.definition = definition
 
-        for name in ("barrier", "reset", "z", "h"):
+        for name in ("barrier", "reset", "z", "h", "p"):
             with self.subTest(name=name):
                 circuit = QuantumCircuit(1)
                 circuit.append(CustomX(name), [0])
